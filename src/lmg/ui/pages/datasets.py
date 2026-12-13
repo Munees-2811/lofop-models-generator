@@ -87,6 +87,33 @@ def download_size(name: str, size_gb: float) -> str:
     return tasks.human_bytes(total) if total else f"{size_gb:g} GB"
 
 
+#: Up to this share of all boxes, flat (zero-area) boxes do not block training:
+#: COCO 2017 itself has two. Training never matches a box without area.
+FLAT_BOX_TOLERANCE = 0.001
+
+
+def _severity(issue: Any) -> str:
+    return str(getattr(issue.severity, "value", issue.severity)).lower()
+
+
+def _is_flat_box(issue: Any) -> bool:
+    return "degenerate" in str(issue.message)
+
+
+def classify_issues(issues: list[Any], boxes: int) -> tuple[int, int, int]:
+    """``(blocking errors, warnings, tolerated flat boxes)`` of validation issues.
+
+    A few flat boxes (at most :data:`FLAT_BOX_TOLERANCE` of all boxes) count
+    as warnings; every other error blocks training.
+    """
+    errors = [issue for issue in issues if _severity(issue) == "error"]
+    warnings = sum(_severity(issue) == "warning" for issue in issues)
+    flat = [issue for issue in errors if _is_flat_box(issue)]
+    if flat and len(flat) <= max(1, boxes) * FLAT_BOX_TOLERANCE:
+        return len(errors) - len(flat), warnings + len(flat), len(flat)
+    return len(errors), warnings, 0
+
+
 class HubTile(Card):
     def __init__(self, name: str, title: str, size_gb: float) -> None:
         self.status = Pill("not downloaded", "grey")
@@ -375,20 +402,26 @@ class DatasetsPage(Page):
         self.stats.set(4, f"{val['stats'].num_images:,}" if val else "none",
                        "" if val else "train only: no validation metrics")
         self.issues.clear()
-        errors = warnings = 0
-        for split, entry in result["splits"].items():
-            for issue in entry["report"].issues:
-                severity = str(getattr(issue.severity, "value", issue.severity)).lower()
-                errors += severity == "error"
-                warnings += severity == "warning"
-                self.issues.addItem(QListWidgetItem(f"[{split}] {severity}: {issue.message}"))
+        issues = [(split, issue) for split, entry in result["splits"].items()
+                  for issue in entry["report"].issues]
+        boxes = sum(entry["stats"].num_annotations for entry in result["splits"].values())
+        errors, warnings, flat = classify_issues([issue for _, issue in issues], boxes)
+        for split, issue in issues:
+            severity = _severity(issue)
+            if severity == "error" and _is_flat_box(issue) and flat:
+                severity = "warning (ignored in training)"
+            self.issues.addItem(QListWidgetItem(f"[{split}] {severity}: {issue.message}"))
         if errors:
             kind, head = "ErrorBanner", f"{errors} error(s), {warnings} warning(s)"
-            text = "Fix the errors before training; LOFOP refuses invalid datasets."
+            text = ("Fix the errors before training: missing images, unknown classes or "
+                    "broken annotations would make training fail or learn wrong labels.")
         else:
             kind = "OkBanner" if not warnings else "InfoBanner"
             head = "Healthy" if not warnings else f"Usable, {warnings} warning(s)"
             text = report.summary().splitlines()[0] if report.summary() else ""
+            if flat:
+                text = (f"{flat} box(es) with zero width or height (of {boxes:,}). They have "
+                        "no area, so training never matches them: safe to train.")
         self.verdict.setObjectName(kind)
         self.verdict.style().unpolish(self.verdict)
         self.verdict.style().polish(self.verdict)

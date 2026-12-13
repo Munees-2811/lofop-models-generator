@@ -31,6 +31,9 @@
 
 - Hub dataset tiles never showed **ready** and hub datasets could not be loaded.
   `prepared_dataset` and `dataset_root` are now imported from `lofop.data.hub`.
+- COCO 2017 could not be used for training: its two flat (zero-height) boxes counted as
+  blocking errors. A few flat boxes (at most 0.1% of all boxes) are now warnings, since
+  training never matches a box without area. Other errors still block.
 - Validate & Predict showed an empty results area before the first evaluation. A short
   hint shows instead.
 - The class distribution chart showed an empty frame before a dataset was checked.
