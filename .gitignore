@@ -15,3 +15,4 @@ runs/
 *.onnx.data
 *.engine
 .build-venv/
+venv_gpu/

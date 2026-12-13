@@ -14,6 +14,10 @@ lofop-studio            # or: python -m lmg
 
 Requires **LOFOP ≥ 1.3.1** (resumable stops, per-batch events and training hooks).
 
+**Windows, from source:** `. .\scripts\setup_venv_gpu.ps1` creates and activates a
+GPU environment (`venv_gpu`) and checks the GPU; [docs/WINDOWS_SETUP.md](docs/WINDOWS_SETUP.md)
+also covers how to make training fit the time you have.
+
 **Windows installer:** [docs/BUILD_WINDOWS.md](docs/BUILD_WINDOWS.md) shows how to build
 `LOFOP-Studio-<version>-Setup.exe` with PyInstaller and Inno Setup (one script,
 `packaging\build_windows.ps1`). The installed app needs no Python.
