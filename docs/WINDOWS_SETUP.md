@@ -34,6 +34,10 @@ git pull
 . .\scripts\setup_venv_gpu.ps1 -Update -Start
 ```
 
+Close LOFOP Studio before `-Update`: Windows cannot replace `lofop-studio.exe` while the app
+runs, and pip stops with *WinError 32 ... being used by another process*. The script
+checks this and tells you.
+
 If PowerShell says *running scripts is disabled on this system*, allow local scripts
 once and run the command again:
 

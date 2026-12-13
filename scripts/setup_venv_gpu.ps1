@@ -53,6 +53,14 @@ try {
 
 # 3. install: CUDA PyTorch first, so nothing later pulls the CPU-only build ---------------
 if ($fresh -or $Update) {
+    # Windows cannot replace lofop-studio.exe while the app runs from it.
+    $running = Get-Process -Name "lofop-studio", "lofop-models-generator" -ErrorAction SilentlyContinue
+    if ($running) {
+        Write-Warning ("LOFOP Studio is running. Pause any training run (Pause now), close the " +
+                       "app, then run this again. Or stop it with:")
+        Write-Host '    Get-Process lofop-studio, lofop-models-generator -ErrorAction SilentlyContinue | Stop-Process'
+        throw "close LOFOP Studio before updating"
+    }
     python -m pip install --upgrade pip wheel setuptools; Check "pip upgrade"
     # CUDA build and PyTorch >= 2.6 (the teachers' transformers library needs 2.6)
     python -c "import torch, sys; v = tuple(int(x) for x in torch.__version__.split('+')[0].split('.')[:2]); sys.exit(0 if torch.version.cuda and v >= (2, 6) else 1)" 2>$null
