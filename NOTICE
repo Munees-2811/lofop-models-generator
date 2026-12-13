@@ -1,0 +1,14 @@
+LOFOP Models Generator
+Copyright 2026 DURGAMANI SASIKUMAR
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Bundled third-party assets
+--------------------------
+- Inter (src/lmg/assets/fonts/Inter-*.ttf), SIL Open Font License 1.1,
+  see src/lmg/assets/fonts/Inter-OFL.txt.
+- JetBrains Mono (src/lmg/assets/fonts/JetBrainsMono-*.ttf), SIL Open Font
+  License 1.1, see src/lmg/assets/fonts/JetBrainsMono-OFL.txt.
+
+The visual design (palette, cards, pills, stat strips) follows the MEDSCAN
+desktop application (github.com/tedo001/med-scan).
