@@ -82,3 +82,51 @@ def test_soft_loss_on_a_dense_student():
     assert any(p.grad is not None for p in net.parameters())
     guide.detach()
     assert guide._handle is None
+
+
+class TinyRTDETR(torch.nn.Module):
+    """A stand-in transformers RT-DETR: 12 queries, 3 classes, input-dependent outputs."""
+
+    def __init__(self):
+        super().__init__()
+        torch.manual_seed(0)
+        self.config = SimpleNamespace(model_type="rt_detr", use_focal_loss=True,
+                                      id2label={0: "dog", 1: "person", 2: "car"},
+                                      num_labels=3)
+        self.pool = torch.nn.AdaptiveAvgPool2d(4)
+        self.logits = torch.nn.Linear(48, 12 * 3)
+        self.boxes = torch.nn.Linear(48, 12 * 4)
+
+    def forward(self, pixel_values):
+        features = self.pool(pixel_values).flatten(1)
+        return SimpleNamespace(
+            logits=self.logits(features).view(-1, 12, 3) * 3,
+            pred_boxes=self.boxes(features).view(-1, 12, 4).sigmoid() * 0.5 + 0.25)
+
+
+def test_batched_teacher_matches_one_image_at_a_time():
+    """The GPU batch path finds the same boxes as the per-image ``predict`` path."""
+    from lofop.models.adapters import RTDETRModel
+
+    teacher = RTDETRModel("rtdetr-l", hf_model=TinyRTDETR(), device="cpu",
+                          max_detections=20)
+    guide = TeacherGuide(teacher, ["person", "car", "bicycle"], device="cpu", conf=0.3)
+    assert guide.batched
+    images = torch.rand(3, 3, 64, 64)
+    images[1] *= 0.2
+    fast = guide.detect(images)
+    slow = guide._detect_each(images)
+    assert sum(len(item["boxes"]) for item in fast) > 0
+    for one, two in zip(fast, slow, strict=True):
+        order_one, order_two = one["scores"].argsort(), two["scores"].argsort()
+        assert torch.equal(one["labels"][order_one], two["labels"][order_two])
+        assert torch.allclose(one["scores"][order_one], two["scores"][order_two], atol=1e-4)
+        assert torch.allclose(one["boxes"][order_one], two["boxes"][order_two], atol=0.5)
+        assert set(one["labels"].tolist()) <= {0, 1}  # dog is not a student class
+
+
+def test_teachers_without_a_transformers_model_use_predict():
+    guide = TeacherGuide(FakeTeacher([[0, 0, 10, 10]], [1], [0.9]), ["person"],
+                         device="cpu")
+    assert not guide.batched
+    assert len(guide.detect(torch.rand(2, 3, 32, 32))[0]["boxes"]) == 1

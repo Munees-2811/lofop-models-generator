@@ -140,9 +140,78 @@ class TeacherGuide:
 
     # -- the teacher ------------------------------------------------------------------
 
+    @property
+    def batched(self) -> bool:
+        """Whether the whole batch runs through the teacher at once, on its device.
+
+        True for RT-DETR teachers (a transformers model). Others are run one
+        image at a time through ``predict``.
+        """
+        return all(hasattr(self.teacher, name) for name in
+                   ("hf_model", "image_size", "_probabilities", "max_detections"))
+
     @torch.no_grad()
     def detect(self, images: torch.Tensor) -> list[dict[str, torch.Tensor]]:
         """Teacher detections for a training batch, in student classes and pixels."""
+        if self.batched:
+            return self._detect_batch(images)
+        return self._detect_each(images)
+
+    def _class_table(self, classes: int, device: torch.device) -> torch.Tensor:
+        """Teacher class index -> student class index, -1 where not shared."""
+        table = getattr(self, "_table", None)
+        if table is None or table.numel() != classes or table.device != device:
+            table = torch.full((classes,), -1, dtype=torch.int64)
+            for teacher_class, student_class in self.mapping.items():
+                if teacher_class < classes:
+                    table[teacher_class] = student_class
+            table = table.to(device)
+            self._table = table
+        return table
+
+    def _detect_batch(self, images: torch.Tensor) -> list[dict[str, torch.Tensor]]:
+        """One forward pass for the batch: resize, normalize and decode on the GPU.
+
+        Decodes as LOFOP's ``postprocess_query`` does: the best
+        ``max_detections`` (query, class) pairs at or above ``conf``.
+        """
+        teacher = self.teacher
+        model = teacher.hf_model
+        parameter = next(model.parameters())
+        height, width = images.shape[-2:]
+        size = int(teacher.image_size)
+        pixels = images.detach().to(parameter.device, torch.float32)
+        if (height, width) != (size, size):  # the teacher takes a plain (stretch) resize
+            pixels = F.interpolate(pixels, size=(size, size), mode="bilinear",
+                                   align_corners=False)
+        mean, std = getattr(teacher, "mean", None), getattr(teacher, "std", None)
+        if mean is not None and std is not None:
+            pixels = ((pixels - pixels.new_tensor(mean).view(1, 3, 1, 1))
+                      / pixels.new_tensor(std).view(1, 3, 1, 1))
+        output = model(pixel_values=pixels.to(parameter.dtype))
+        probs = teacher._probabilities(output.logits).float()  # (B, Q, C)
+        boxes = output.pred_boxes.float()  # (B, Q, 4) cxcywh in [0, 1]
+        batch, queries, classes = probs.shape
+        flat = probs.reshape(batch, -1)
+        top = min(int(teacher.max_detections), flat.shape[1]) or flat.shape[1]
+        scores, order = flat.topk(top, dim=1)
+        query, label = order // classes, order % classes
+        picked = boxes.gather(1, query.unsqueeze(-1).expand(-1, -1, 4))
+        cx, cy, w, h = picked.unbind(-1)
+        xyxy = torch.stack([(cx - w / 2) * width, (cy - h / 2) * height,
+                            (cx + w / 2) * width, (cy + h / 2) * height], dim=-1)
+        xyxy[..., 0::2] = xyxy[..., 0::2].clamp(0, width)
+        xyxy[..., 1::2] = xyxy[..., 1::2].clamp(0, height)
+        student = self._class_table(classes, probs.device)[label]
+        keep = (scores >= self.conf) & (student >= 0)
+        return [{
+            "boxes": xyxy[index][keep[index]].to(images.device),
+            "labels": student[index][keep[index]].to(images.device),
+            "scores": scores[index][keep[index]].to(images.device),
+        } for index in range(batch)]
+
+    def _detect_each(self, images: torch.Tensor) -> list[dict[str, torch.Tensor]]:
+        """One image at a time through the teacher's ``predict`` (any teacher)."""
         from lofop.training.torch_data import tensor_to_image
 
         out = []

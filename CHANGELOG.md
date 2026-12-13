@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Teacher distillation was slow and kept the CPU at 100%. Each training batch was sent
+  to the teacher one image at a time: copied off the GPU, converted to a picture,
+  preprocessed on the CPU and run alone. RT-DETR teachers now run once per batch,
+  entirely on the GPU, with the same detections (a test compares both paths).
+- The venv setup script installs PyTorch 2.6 or newer (CUDA 12.6 build), which the
+  teachers need, and checks that LOFOP Studio is closed before updating.
+
 ## 0.2.0
 
 ### Added
