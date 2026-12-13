@@ -22,6 +22,7 @@ ICON = ROOT / "packaging" / "lofop-studio.ico"
 SKIP = {"tests", "test", "examples", "benchmarks"}
 
 datas, binaries, hiddenimports = [], [], []
+pathex = [str(ROOT / "src")]
 
 
 def installed(package):
@@ -42,6 +43,9 @@ def wanted(module):
 # registries and configs, and keeps the native CUDA sources for build_native.
 for name in ("lmg", "lofop", "rfdetr"):
     if installed(name):
+        # An editable install (pip install -e) is found through an import hook
+        # PyInstaller cannot follow: search the package's real folder directly.
+        pathex.append(str(Path(sys.modules[name].__file__).resolve().parent.parent))
         hiddenimports += collect_submodules(name, filter=wanted, on_error="ignore")
         datas += collect_data_files(name, excludes=["**/tests/**", "**/__pycache__/**"])
         binaries += collect_dynamic_libs(name)
@@ -67,7 +71,7 @@ hiddenimports += ["lmg.tasks", "lmg.workers.process", "lmg.distill"]
 
 a = Analysis(  # noqa: F821
     [str(ROOT / "packaging" / "lofop_studio.py")],
-    pathex=[str(ROOT / "src")],
+    pathex=pathex,
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
