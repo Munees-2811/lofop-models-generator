@@ -16,12 +16,12 @@
 .EXAMPLE
   . .\scripts\setup_venv_gpu.ps1
   . .\scripts\setup_venv_gpu.ps1 -Update -Start
-  . .\scripts\setup_venv_gpu.ps1 -Cuda cu124
+  . .\scripts\setup_venv_gpu.ps1 -Cuda cu128
 #>
 param(
     [string]$Venv = "venv_gpu",
     [string]$Python = "3.12",   # py launcher version used to create the venv
-    [string]$Cuda = "cu121",    # PyTorch wheel index: cu118, cu121, cu124, cu126 ...
+    [string]$Cuda = "cu126",    # PyTorch wheel index: cu118, cu126, cu128 ...
     [switch]$Update,            # upgrade lofop and reinstall the app
     [switch]$Start              # run lofop-studio at the end
 )
@@ -54,10 +54,11 @@ try {
 # 3. install: CUDA PyTorch first, so nothing later pulls the CPU-only build ---------------
 if ($fresh -or $Update) {
     python -m pip install --upgrade pip wheel setuptools; Check "pip upgrade"
-    python -c "import torch, sys; sys.exit(0 if torch.version.cuda else 1)" 2>$null
+    # CUDA build and PyTorch >= 2.6 (the teachers' transformers library needs 2.6)
+    python -c "import torch, sys; v = tuple(int(x) for x in torch.__version__.split('+')[0].split('.')[:2]); sys.exit(0 if torch.version.cuda and v >= (2, 6) else 1)" 2>$null
     if ($fresh -or $LASTEXITCODE -ne 0) {
         Step "Installing PyTorch with CUDA ($Cuda)"
-        pip install torch torchvision --index-url "https://download.pytorch.org/whl/$Cuda"
+        pip install --upgrade torch torchvision --index-url "https://download.pytorch.org/whl/$Cuda"
         Check "PyTorch install"
     }
     Step "Installing LOFOP and LOFOP Studio"

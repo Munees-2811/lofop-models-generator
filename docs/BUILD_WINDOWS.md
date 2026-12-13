@@ -39,7 +39,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 The script:
 
 1. creates a fresh virtual environment, `.build-venv`;
-2. installs PyTorch **with CUDA** (`cu124` by default), then LOFOP, the app and
+2. installs PyTorch **with CUDA** (`cu126` by default), then LOFOP, the app and
    PyInstaller, and stops if PyTorch is a CPU-only build;
 3. builds `dist\LOFOP-Studio\LOFOP-Studio.exe`;
 4. **self-tests** the built app: it builds every page, probes the GPU and starts a
@@ -50,7 +50,7 @@ Options:
 
 | Option | Effect |
 |---|---|
-| `-Cuda cu126` | another PyTorch CUDA build (`cu118`, `cu121`, `cu124`, `cu126`, ...). Use one your driver supports: see `nvidia-smi`, top right. |
+| `-Cuda cu126` | another PyTorch CUDA build (`cu118`, `cu126`, `cu128`, ...). PyTorch 2.6 or newer is required. Use one your driver supports: see `nvidia-smi`, top right. |
 | `-Python 3.11` | another Python version for the build |
 | `-SkipInstaller` | stop after `dist\LOFOP-Studio\` (no Inno Setup needed) |
 | `-Reuse` | keep the existing `.build-venv` for a faster rebuild |
@@ -115,7 +115,7 @@ Get-Content "$env:TEMP\lofop-check.json"
 py -3.12 -m venv .build-venv
 .build-venv\Scripts\activate
 python -m pip install --upgrade pip wheel setuptools
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 pip install --upgrade lofop
 pip install . "pyinstaller>=6.10"
 python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"

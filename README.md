@@ -44,7 +44,7 @@ the CPU, and the page says so.
 Install a CUDA build of PyTorch first, for example:
 
 ```bash
-pip install torch --index-url https://download.pytorch.org/whl/cu124
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 ```
 
 ## Workspaces

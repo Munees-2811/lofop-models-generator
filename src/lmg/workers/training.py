@@ -155,10 +155,13 @@ class _Runner(QObject):
             from lmg.distill import TeacherGuide
 
             self.status.emit(f"loading teacher {cfg.teacher} on CUDA (FP16)")
-            self.guide = TeacherGuide(
-                cfg.teacher, list(model.class_names), device="cuda", conf=cfg.teacher_conf,
-                box=cfg.distill_box, soft=cfg.distill_soft, soft_weight=cfg.distill_weight,
-            )
+            try:
+                self.guide = TeacherGuide(
+                    cfg.teacher, list(model.class_names), device="cuda", conf=cfg.teacher_conf,
+                    box=cfg.distill_box, soft=cfg.distill_soft, soft_weight=cfg.distill_weight,
+                )
+            except ImportError as error:
+                raise RuntimeError(teacher_import_help(cfg.teacher, error)) from error
             self.guide.attach(model.model)
             kwargs.update(target_hook=self.guide.target_hook, loss_hook=self.guide.loss_hook)
         if self._stop_request is not None:  # paused before training began
@@ -169,6 +172,20 @@ class _Runner(QObject):
         trainer = model.trainer
         self.finished.emit({"metrics": metrics, "stopped": bool(trainer and trainer.stopped),
                             "run_dir": cfg.run_dir})
+
+
+def teacher_import_help(teacher: str, error: BaseException) -> str:
+    """A fix-it message for a teacher whose libraries cannot load."""
+    import torch
+
+    text = str(error).strip().splitlines()[0] if str(error).strip() else type(error).__name__
+    if "PyTorch" in str(error):
+        return (f"the teacher {teacher} cannot load with PyTorch {torch.__version__}: {text} "
+                "Upgrade PyTorch (CUDA build) in this environment, then restart the app: "
+                "pip install --upgrade torch torchvision --index-url "
+                "https://download.pytorch.org/whl/cu126  - or train without the teacher.")
+    return (f"the teacher {teacher} cannot load: {text} "
+            "Reinstall its libraries (pip install --upgrade lofop) or train without the teacher.")
 
 
 def build_student(config: TrainingConfig) -> Any:

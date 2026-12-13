@@ -103,3 +103,14 @@ def test_pause_after_epoch(qtbot, config, cpu_gate):
     assert blocker.args[0]["stopped"] is True
     assert [int(e["epoch"]) for e in epochs] == [0]
     assert epochs[0]["metrics"] is not None  # the epoch validated before pausing
+
+
+def test_teacher_import_errors_explain_the_fix():
+    from lmg.workers.training import teacher_import_help
+
+    message = teacher_import_help("rtdetr-l", ImportError(
+        "\nAutoModelForObjectDetection requires PyTorch >= 2.6, but PyTorch was not found."))
+    assert "Upgrade PyTorch" in message and "cu126" in message and "without the teacher" in message
+    assert "requires PyTorch >= 2.6" in message
+    other = teacher_import_help("rtdetr-l", ImportError("No module named 'timm'"))
+    assert "pip install --upgrade lofop" in other

@@ -15,7 +15,7 @@
 #>
 param(
     [string]$Python = "3.12",          # py launcher version
-    [string]$Cuda = "cu124",           # PyTorch wheel index: cu118, cu121, cu124, cu126 ...
+    [string]$Cuda = "cu126",           # PyTorch wheel index: cu118, cu126, cu128 ...
     [string]$Venv = ".build-venv",
     [switch]$SkipInstaller,            # stop after the PyInstaller folder
     [switch]$Reuse                     # keep an existing venv (faster rebuilds)

@@ -24,7 +24,7 @@ the script installs and checks, but your prompt is not left in `venv_gpu`.
 |---|---|
 | `-Start` | launch the app at the end |
 | `-Update` | after a `git pull`: upgrade LOFOP and reinstall the app |
-| `-Cuda cu124` | another PyTorch CUDA build (default `cu121`; `cu118` for older drivers) |
+| `-Cuda cu128` | another PyTorch CUDA build (default `cu126`; `cu118` for older drivers) |
 | `-Python 3.11` | another Python version when creating the environment |
 
 Updating to the newest app version:
@@ -50,7 +50,7 @@ cd C:\Users\<you>\lofop-models-generator
 py -3.12 -m venv venv_gpu
 .\venv_gpu\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 pip install --upgrade lofop
 pip install --upgrade .
 
@@ -68,8 +68,15 @@ Check that the environment has the GPU build of PyTorch:
 python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"
 ```
 
-It should print something like `2.5.1+cu121 12.1 True`. `None` or `False` means a
-CPU-only PyTorch, or a driver that is too old for this CUDA build.
+It should print something like `2.7.1+cu126 12.6 True`. `None` or `False` means a
+CPU-only PyTorch, or a driver that is too old for this CUDA build. The version must be
+**2.6 or newer**: the teacher models (`rtdetr-*`, `rfdetr-*`) load through the
+`transformers` library, which refuses older PyTorch. Older versions fail when training
+starts with *AutoModelForObjectDetection requires PyTorch >= 2.6*. Fix:
+
+```powershell
+pip install --upgrade torch torchvision --index-url https://download.pytorch.org/whl/cu126
+```
 
 ## Does the environment make training faster?
 
