@@ -1,0 +1,46 @@
+# Changelog
+
+## 0.2.0
+
+### Added
+
+- **Fine-tuning.** Train & Distill can start from a model you trained before (`best.pt`
+  or `last.pt`) instead of fresh weights.
+  - The card shows the checkpoint's variant, classes, image size, epochs and best mAP.
+  - With different dataset classes, a new head is built and every weight that still
+    fits is kept.
+  - Optional frozen backbone.
+  - Gentler defaults: learning rate 0.001, 30 epochs.
+  - Each fine-tune writes a new `<run>-ft-<date>-<time>` run.
+- A finished training run shows **Fine-tune this model** and **Validate** (which opens
+  Validate & Predict with that `best.pt` selected).
+- **Dataset download progress**: bytes done of the total, speed, time left, and the
+  current file with its own progress. Extracting and preparing are shown too.
+- **Cancel** for every long job: downloads, dataset checks, previews, evaluation,
+  benchmarks, exports and uploads.
+  - These jobs now run in a worker process, so cancelling stops them at once.
+  - A cancelled download shows **Resume download** and continues from the partial file.
+- **Show in folder** after an export or release.
+- `lofop-studio --self-test report.json`: a headless check of the app, the GPU probe and
+  the worker processes.
+- Windows installer: a PyInstaller spec, an Inno Setup script and
+  `packaging/build_windows.ps1`. See [docs/BUILD_WINDOWS.md](docs/BUILD_WINDOWS.md).
+- App icon and the `docs/images` screenshots.
+
+### Fixed
+
+- Hub dataset tiles never showed **ready** and hub datasets could not be loaded.
+  `prepared_dataset` and `dataset_root` are now imported from `lofop.data.hub`.
+- Validate & Predict showed an empty results area before the first evaluation. A short
+  hint shows instead.
+- The class distribution chart showed an empty frame before a dataset was checked.
+- Download sizes on the hub tiles now use the same units as the download progress.
+- Cards in long pages could be squeezed below their natural height, which clipped
+  inputs such as the fine-tune checkpoint picker.
+- Windowed launches (no console) no longer fail when a library writes to stdout. Output
+  goes to `~/LOFOP-Studio/logs/studio.log`.
+
+## 0.1.0
+
+- First release: Datasets, Train & Distill (CUDA only, optional teacher distillation,
+  pause and resume), Live Dashboard, Validate & Predict, Export & Publish.

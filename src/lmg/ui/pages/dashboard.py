@@ -7,11 +7,12 @@ from typing import Any
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QGridLayout, QHeaderView, QTableWidget, QTableWidgetItem
 
+from lmg import tasks
 from lmg.charts.live import LiveChart
 from lmg.telemetry import format_duration
-from lmg.ui.components import Card, Page, StatStrip, button, hbox, label
+from lmg.ui.components import Card, Page, StatStrip, TaskBar, button, hbox, label
 from lmg.ui.pages.common import CheckpointPicker
-from lmg.workers.jobs import Job
+from lmg.workers.process import ProcessJob
 
 METRIC_LABELS = {"map50_95": "mAP@50:95", "map50": "mAP@50", "precision": "Precision",
                  "recall": "Recall", "f1": "F1"}
@@ -21,19 +22,8 @@ BENCH_COLUMNS = ("Model", "Params", "GFLOPs", "CUDA FPS", "CPU FPS", "FP32 size"
                  "INT8 size (est.)")
 
 
-def benchmark(path: str, image_size: int, progress) -> dict[str, Any]:
-    """Measure a checkpoint with ``lofop.utils.benchmark_model`` (worker thread)."""
-    from lofop import LOFOP
-    from lofop.utils import benchmark_model
-
-    progress(f"loading {path}")
-    model = LOFOP(path, device="cpu")
-    progress("counting FLOPs and timing (CUDA when present)")
-    report = benchmark_model(model.model, model.name if hasattr(model, "name") else path,
-                             image_size=image_size)
-    return {"name": path, "parameters": report.parameters, "flops": report.flops,
-            "gpu_fps": report.gpu_fps, "cpu_fps": report.cpu_fps,
-            "size_mb": report.size_mb, "int8_mb": report.parameters / 1e6}
+# Kept importable from here, as in 0.1.
+benchmark = tasks.benchmark
 
 
 def bench_row(result: dict[str, Any]) -> list[str]:
@@ -88,9 +78,12 @@ class DashboardPage(Page):
         self.table.setMinimumHeight(140)
         bench.body.addLayout(hbox(self.picker, self.bench_button))
         bench.body.addWidget(self.bench_note)
+        self.bench_bar = TaskBar()
+        self.bench_bar.cancel_requested.connect(self.cancel_benchmark)
+        bench.body.addWidget(self.bench_bar)
         bench.body.addWidget(self.table)
         self.body.addWidget(bench)
-        self.job: Job | None = None
+        self.job: ProcessJob | None = None
 
         self._dirty = True
         self.timer = QTimer(self)
@@ -163,14 +156,25 @@ class DashboardPage(Page):
         if self.state.session.config is not None:
             size = self.state.session.config.image_size
         self.bench_button.setEnabled(False)
-        self.job = Job(lambda progress: benchmark(path, size, progress), self)
-        self.job.progress.connect(self.bench_note.setText)
+        self.job = ProcessJob(tasks.benchmark, path, size, parent=self)
+        self.job.progress.connect(lambda message: self.bench_bar.set(None, str(message)))
         self.job.finished.connect(self._bench_done)
         self.job.failed.connect(self._bench_failed)
+        self.job.cancelled.connect(self._bench_cancelled)
+        self.bench_bar.start("starting the benchmark…")
         self.job.start()
+
+    def cancel_benchmark(self) -> None:
+        if self.job is not None:
+            self.job.cancel()
+
+    def _bench_cancelled(self) -> None:
+        self.bench_button.setEnabled(True)
+        self.bench_bar.finish("benchmark cancelled")
 
     def _bench_done(self, result: dict[str, Any]) -> None:
         self.bench_button.setEnabled(True)
+        self.bench_bar.finish("")
         row = self.table.rowCount()
         self.table.insertRow(row)
         for column, text in enumerate(bench_row(result)):
@@ -179,4 +183,4 @@ class DashboardPage(Page):
 
     def _bench_failed(self, message: str) -> None:
         self.bench_button.setEnabled(True)
-        self.bench_note.setText(f"benchmark failed: {message}")
+        self.bench_bar.fail(f"benchmark failed: {message}")

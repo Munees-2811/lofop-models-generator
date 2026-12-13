@@ -227,6 +227,12 @@ class MainWindow(QMainWindow):
                 return
             self.state.session.pause(immediate=True)
             self.state.session.wait(600_000)
+        from lmg.workers.process import ProcessJob
+
+        ProcessJob.cancel_all()  # downloads resume next time; nothing else is lost
+        for page in self.pages.values():  # short in-thread jobs (checkpoint reads)
+            if hasattr(page, "shutdown"):
+                page.shutdown()
         super().closeEvent(event)
 
 

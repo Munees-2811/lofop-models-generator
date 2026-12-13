@@ -17,39 +17,33 @@ from PySide6.QtWidgets import (
     QSlider,
     QTableWidget,
     QTableWidgetItem,
+    QWidget,
 )
 
-from lmg import catalog
+from lmg import catalog, tasks
 from lmg.charts.live import BarChart, MatrixTable
-from lmg.ui.components import Card, Page, Segmented, StatStrip, button, field, hbox, label
+from lmg.ui.components import (
+    Card,
+    Page,
+    Segmented,
+    StatStrip,
+    TaskBar,
+    button,
+    field,
+    hbox,
+    label,
+    vbox,
+)
 from lmg.ui.pages.common import (
     IMAGE_SUFFIXES,
     VIDEO_SUFFIXES,
     CheckpointPicker,
     ImageView,
-    load_split,
 )
-from lmg.workers.jobs import Job
+from lmg.workers.process import ProcessJob
 
-
-def evaluate(path: str, data: Any, device: str, teacher: str | None, progress) -> dict:
-    """``model.evaluate()``, optionally with the teacher scored alongside (worker thread)."""
-    from lofop import LOFOP
-
-    progress(f"loading {Path(path).name} on {device}")
-    model = LOFOP(path, device=device)
-    progress("evaluating on the val split")
-    metrics = model.evaluate(data)
-    names = list(model.class_names)
-    result: dict[str, Any] = {"metrics": metrics, "names": names, "rows": None}
-    if teacher:
-        from lmg.distill import TeacherGuide, comparison_rows, evaluate_teacher
-
-        progress(f"scoring teacher {teacher} on the same images")
-        guide = TeacherGuide(teacher, names, device=device)
-        teacher_metrics = evaluate_teacher(guide, load_split(data, "val"), model.image_size)
-        result["rows"] = comparison_rows(metrics, teacher_metrics)
-    return result
+# Kept importable from here, as in 0.1.
+evaluate = tasks.evaluate
 
 
 class FrameSource:
@@ -125,7 +119,7 @@ class ValidatePage(Page):
         super().__init__("Validate & Predict", "Evaluation and inference run on CUDA when "
                                                "present, else on the CPU (inference only).")
         self.state = state
-        self.job: Job | None = None
+        self.job: ProcessJob | None = None
         self.model: Any = None
         self.source: FrameSource | None = None
         self.frame: np.ndarray | None = None
@@ -144,20 +138,29 @@ class ValidatePage(Page):
         evaluate_card.body.addLayout(hbox(field("Checkpoint", self.eval_picker), 1))
         evaluate_card.body.addLayout(hbox(self.compare, self.teacher, None, self.eval_button))
         evaluate_card.body.addWidget(self.eval_note)
+        self.eval_bar = TaskBar()
+        self.eval_bar.cancel_requested.connect(self.cancel_evaluate)
+        evaluate_card.body.addWidget(self.eval_bar)
         self.metrics = StatStrip([("mAP@50:95", "—", ""), ("mAP@50", "—", ""),
                                   ("Precision", "—", ""), ("Recall", "—", ""), ("F1", "—", "")])
-        evaluate_card.body.addWidget(self.metrics)
         self.compare_table = QTableWidget(0, 3)
         self.compare_table.setHorizontalHeaderLabels(["Metric", "Student", "Teacher"])
         self.compare_table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch)
         self.compare_table.verticalHeader().setVisible(False)
         self.compare_table.setVisible(False)
-        evaluate_card.body.addWidget(self.compare_table)
         self.per_class = BarChart("AP@50 per class", height=700)
         self.confusion = MatrixTable()
         self.confusion.setMinimumHeight(320)
-        evaluate_card.body.addLayout(hbox(self.per_class, self.confusion))
+        self.results = QWidget()
+        self.results.setLayout(vbox(self.metrics, self.compare_table,
+                                    hbox(self.per_class, self.confusion), spacing=10))
+        self.results.setVisible(False)
+        self.no_results = label("No evaluation yet. Pick a checkpoint and press Evaluate to "
+                                "see mAP, per-class AP and the confusion matrix.", "Faint",
+                                wrap=True)
+        evaluate_card.body.addWidget(self.no_results)
+        evaluate_card.body.addWidget(self.results)
         self.body.addWidget(evaluate_card)
 
         # predict
@@ -195,6 +198,12 @@ class ValidatePage(Page):
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
+        state.checkpoint_focused.connect(self._focus)
+
+    def _focus(self, path: str) -> None:
+        for picker in (self.eval_picker, self.predict_picker):
+            picker.refresh()
+            picker.set_path(path)
 
     def refresh(self) -> None:
         self.eval_picker.refresh()
@@ -220,23 +229,35 @@ class ValidatePage(Page):
         teacher = self.teacher.currentData() if self.compare.isChecked() else None
         device = self.state.inference_device()
         self.eval_button.setEnabled(False)
-        self.job = Job(lambda progress: evaluate(path, choice.data, device, teacher,
-                                                 progress), self)
-        self.job.progress.connect(self.eval_note.setText)
+        self.job = ProcessJob(tasks.evaluate, path, choice.data, device, teacher, parent=self)
+        self.job.progress.connect(lambda message: self.eval_bar.set(None, str(message)))
         self.job.finished.connect(self._evaluated)
         self.job.failed.connect(self._eval_failed)
+        self.job.cancelled.connect(self._eval_cancelled)
+        self.eval_bar.start(f"starting the evaluation of {Path(path).name}…")
         self.job.start()
+
+    def cancel_evaluate(self) -> None:
+        if self.job is not None:
+            self.job.cancel()
 
     def _evaluated(self, result: dict) -> None:
         self.eval_button.setEnabled(True)
         self.show_metrics(result["metrics"], result["names"], result.get("rows"))
+        self.eval_bar.finish("")
         self.eval_note.setText("evaluation done")
 
     def _eval_failed(self, message: str) -> None:
         self.eval_button.setEnabled(True)
-        self.eval_note.setText(f"evaluation failed: {message}")
+        self.eval_bar.fail(f"evaluation failed: {message}")
+
+    def _eval_cancelled(self) -> None:
+        self.eval_button.setEnabled(True)
+        self.eval_bar.finish("evaluation cancelled")
 
     def show_metrics(self, metrics: Any, names: list[str], rows=None) -> None:
+        self.results.setVisible(True)
+        self.no_results.setVisible(False)
         for index, name in enumerate(("map50_95", "map50", "precision", "recall", "f1")):
             self.metrics.set(index, f"{float(getattr(metrics, name, 0.0)):.4f}")
 

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -291,6 +292,9 @@ class Page(QWidget):
             area = QScrollArea()
             area.setObjectName("PageScroll")
             area.setWidgetResizable(True)
+            # the scroll area sizes its content from the minimum size unless the
+            # content refuses to shrink: keep every card at its preferred height
+            body.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
             area.setWidget(body)
             area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             outer.addWidget(area, 1)
@@ -303,3 +307,70 @@ class Page(QWidget):
 
     def refresh(self) -> None:  # pages override
         pass
+
+
+class TaskBar(QFrame):
+    """Status, progress and a Cancel button for one background job.
+
+    Hidden while idle. ``start(text)`` shows it with a busy bar; ``set``
+    moves the bar to a fraction (or back to busy with ``None``); ``finish``
+    and ``fail`` leave a one-line outcome and hide the bar.
+    """
+
+    cancel_requested = Signal()
+
+    def __init__(self, cancel_text: str = "Cancel") -> None:
+        super().__init__()
+        self.setObjectName("TaskBar")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        self.text = label("", "Note", wrap=True)
+        self.text.setMinimumWidth(220)
+        self.bar = QProgressBar()
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(8)
+        self.bar.setRange(0, 0)
+        self.percent = label("", "MonoSmall")
+        self.cancel = button(cancel_text, "Danger", self.cancel_requested.emit)
+        row.addWidget(self.text, 2)
+        row.addWidget(self.bar, 3)
+        row.addWidget(self.percent)
+        row.addWidget(self.cancel)
+        self.setVisible(False)
+
+    @property
+    def busy(self) -> bool:
+        return self.cancel.isVisible() and not self.isHidden()
+
+    def start(self, text: str) -> None:
+        self.setVisible(True)
+        self.bar.setVisible(True)
+        self.cancel.setVisible(True)
+        self.cancel.setEnabled(True)
+        self.set(None, text)
+
+    def set(self, fraction: float | None, text: str | None = None) -> None:
+        if text is not None:
+            self.text.setText(text)
+        if fraction is None:
+            self.bar.setRange(0, 0)
+            self.percent.setText("")
+        else:
+            fraction = min(max(float(fraction), 0.0), 1.0)
+            self.bar.setRange(0, 1000)
+            self.bar.setValue(int(fraction * 1000))
+            self.percent.setText(f"{fraction * 100:.1f}%")
+
+    def finish(self, text: str) -> None:
+        self._outcome(text)
+
+    def fail(self, text: str) -> None:
+        self._outcome(text)
+
+    def _outcome(self, text: str) -> None:
+        self.text.setText(text)
+        self.bar.setVisible(False)
+        self.percent.setText("")
+        self.cancel.setVisible(False)
+        self.setVisible(bool(text))

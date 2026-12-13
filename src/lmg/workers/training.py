@@ -55,6 +55,15 @@ class TrainingConfig:
     distill_box: bool = True
     distill_soft: bool = True
     distill_weight: float = 1.0
+    #: Fine-tuning: start from this trained checkpoint (``best.pt``) instead of
+    #: fresh weights. Its variant replaces ``student``.
+    base_checkpoint: str | None = None
+    #: Fine-tuning: keep the backbone's weights fixed and train neck and head.
+    freeze_backbone: bool = False
+
+    @property
+    def fine_tune(self) -> bool:
+        return bool(self.base_checkpoint)
 
     @property
     def effective_batch(self) -> int:
@@ -129,7 +138,11 @@ class _Runner(QObject):
         self.status.emit("checking the GPU")
         gpu.require_cuda()
         backend = gpu.activate_native_cuda()
-        self.status.emit(f"building {cfg.student} on CUDA (ops: {backend})")
+        if cfg.base_checkpoint:
+            self.status.emit(f"loading {Path(cfg.base_checkpoint).name} to fine-tune on CUDA "
+                             f"(ops: {backend})")
+        else:
+            self.status.emit(f"building {cfg.student} on CUDA (ops: {backend})")
         model = self.build_model(cfg)
         self.model = model
         for topic, signal in (("train.batch_end", self.batch), ("train.epoch_end", self.epoch),
@@ -159,14 +172,64 @@ class _Runner(QObject):
 
 
 def build_student(config: TrainingConfig) -> Any:
-    """``LOFOP(student, device="cuda")`` sized for the dataset's classes."""
+    """``LOFOP(student, device="cuda")`` sized for the dataset's classes.
+
+    For fine-tuning (``base_checkpoint``) the trained model is loaded instead.
+    When the dataset's classes differ from the checkpoint's, a model with a
+    new head for the dataset's classes is built and every weight whose shape
+    still fits (backbone, neck, most of the head) is copied over.
+    """
     from lofop import LOFOP
 
     names = list(config.class_names)
-    kwargs: dict[str, Any] = {"device": "cuda", "image_size": config.image_size}
-    if names:
-        kwargs["class_names"] = names
-    return LOFOP(config.student, **kwargs)
+    if config.base_checkpoint:
+        model = fine_tune_model(config.base_checkpoint, names, config.image_size, "cuda")
+    else:
+        kwargs: dict[str, Any] = {"device": "cuda", "image_size": config.image_size}
+        if names:
+            kwargs["class_names"] = names
+        model = LOFOP(config.student, **kwargs)
+    if config.freeze_backbone:
+        freeze_backbone(model)
+    return model
+
+
+def fine_tune_model(checkpoint: str | Path, class_names: list[str], image_size: int,
+                    device: str) -> Any:
+    """The trained model of ``checkpoint``, ready to train on ``class_names``."""
+    from lofop import LOFOP
+
+    base = LOFOP(str(checkpoint), device=device, image_size=image_size)
+    if getattr(base, "fused", False):
+        raise ValueError(f"{Path(checkpoint).name} was fused for inference and cannot be "
+                         "trained; fine-tune its unfused best.pt or last.pt instead")
+    if not class_names or list(base.class_names) == list(class_names):
+        return base
+    model = LOFOP(base.name, device=device, image_size=image_size, class_names=class_names)
+    transfer_weights(base.model, model.model)
+    return model
+
+
+def transfer_weights(source: Any, target: Any) -> tuple[int, int]:
+    """Copy every tensor whose name and shape match; returns ``(copied, total)``."""
+    wanted = target.state_dict()
+    fitting = {key: value for key, value in source.state_dict().items()
+               if key in wanted and wanted[key].shape == value.shape}
+    target.load_state_dict(fitting, strict=False)
+    return len(fitting), len(wanted)
+
+
+def freeze_backbone(model: Any) -> int:
+    """Stop gradients in ``model.model.backbone``; returns the frozen tensor count."""
+    backbone = getattr(model.model, "backbone", None)
+    if backbone is None:
+        raise ValueError(f"{getattr(model, 'name', 'this model')} has no separate backbone "
+                         "to freeze")
+    frozen = 0
+    for parameter in backbone.parameters():
+        parameter.requires_grad_(False)
+        frozen += 1
+    return frozen
 
 
 class TrainingSession(QObject):

@@ -78,7 +78,7 @@ def test_dashboard_draws_telemetry(qtbot):
 def test_benchmark_row(tiny_checkpoint):
     from lmg.ui.pages.dashboard import bench_row, benchmark
 
-    result = benchmark(str(tiny_checkpoint), 64, lambda message: None)
+    result = benchmark(str(tiny_checkpoint), 64, progress=print)
     row = bench_row(result)
     assert row[0] == "run/best.pt" and row[1].endswith(" M") and row[5].endswith(" MB")
 
@@ -100,7 +100,7 @@ def test_validate_evaluate_and_predict(qtbot, tiny_checkpoint, shapes_coco, shap
 
     from lmg.ui.pages.validate import ValidatePage, evaluate
 
-    result = evaluate(str(tiny_checkpoint), shapes_coco, "cpu", None, lambda m: None)
+    result = evaluate(str(tiny_checkpoint), shapes_coco, "cpu", None, progress=print)
     assert isinstance(result["metrics"], DetectionMetrics)
     state = make_state()
     page = ValidatePage(state)

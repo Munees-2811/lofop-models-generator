@@ -1,0 +1,96 @@
+# PyInstaller spec for the LOFOP Models Generator desktop app.
+#
+#   pyinstaller --noconfirm --clean packaging/lofop-studio.spec
+#
+# Builds a one-folder, windowed app in dist/LOFOP-Studio/ (LOFOP-Studio.exe on
+# Windows). One folder, not one file: PyTorch with CUDA is several GB, and a
+# one-file build would unpack all of it to a temp folder on every start.
+# Inno Setup (packaging/installer.iss) then turns the folder into an installer.
+
+import sys
+from pathlib import Path
+
+from PyInstaller.utils.hooks import (
+    collect_data_files,
+    collect_dynamic_libs,
+    collect_submodules,
+    copy_metadata,
+)
+
+ROOT = Path(SPECPATH).parent  # noqa: F821 - defined by PyInstaller
+ICON = ROOT / "packaging" / "lofop-studio.ico"
+SKIP = {"tests", "test", "examples", "benchmarks"}
+
+datas, binaries, hiddenimports = [], [], []
+
+
+def installed(package):
+    try:
+        __import__(package)
+    except Exception:  # noqa: BLE001 - optional package not installed
+        print(f"[spec] skipping {package} (not installed)")
+        return False
+    return True
+
+
+def wanted(module):
+    return not SKIP.intersection(module.split("."))
+
+
+# The app and the framework, every module: background tasks run in spawned
+# worker processes and are imported by name; LOFOP builds models from its
+# registries and configs, and keeps the native CUDA sources for build_native.
+for name in ("lmg", "lofop", "rfdetr"):
+    if installed(name):
+        hiddenimports += collect_submodules(name, filter=wanted, on_error="ignore")
+        datas += collect_data_files(name, excludes=["**/tests/**", "**/__pycache__/**"])
+        binaries += collect_dynamic_libs(name)
+
+# Data files only (PyInstaller's own hooks find their code): model configs,
+# Qt plugins and colour maps, ONNX op schemas, exporter runtimes.
+for name in ("transformers", "pyqtgraph", "onnx", "onnxruntime", "openvino"):
+    if installed(name):
+        datas += collect_data_files(name, excludes=["**/examples/**", "**/tests/**"])
+        binaries += collect_dynamic_libs(name)
+
+# packages that read their own version from installed metadata at import time
+for dist in ("lofop", "lofop-models-generator", "torch", "torchvision", "transformers",
+             "tokenizers", "safetensors", "huggingface-hub", "rfdetr", "numpy", "tqdm",
+             "regex", "requests", "packaging", "filelock", "pyyaml", "onnx", "onnxruntime",
+             "pyside6", "pyqtgraph", "pillow", "opencv-python", "opencv-python-headless"):
+    try:
+        datas += copy_metadata(dist)
+    except Exception:  # noqa: BLE001 - not installed under that name
+        print(f"[spec] no metadata for {dist}")
+
+hiddenimports += ["lmg.tasks", "lmg.workers.process", "lmg.distill"]
+
+a = Analysis(  # noqa: F821
+    [str(ROOT / "packaging" / "lofop_studio.py")],
+    pathex=[str(ROOT / "src")],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    excludes=["tkinter", "matplotlib", "IPython", "jupyter", "notebook", "pytest",
+              "PySide6.Qt3DCore", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets"],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)  # noqa: F821
+exe = EXE(  # noqa: F821
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="LOFOP-Studio",
+    console=False,  # windowed: logs go to ~/LOFOP-Studio/logs/studio.log
+    icon=str(ICON) if sys.platform == "win32" else None,
+    upx=False,  # UPX corrupts CUDA DLLs
+)
+coll = COLLECT(  # noqa: F821
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    name="LOFOP-Studio",
+)

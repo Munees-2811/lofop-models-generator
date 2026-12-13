@@ -1,4 +1,9 @@
-"""Train & Distill: a CUDA-only training studio with an optional teacher."""
+"""Train & Distill: a CUDA-only training studio with an optional teacher.
+
+Two ways to start: a **new model** from the variant's initial weights, or
+**fine-tune** a model trained earlier (its ``best.pt``/``last.pt``) on the
+chosen dataset, optionally with the backbone frozen.
+"""
 
 from __future__ import annotations
 
@@ -13,14 +18,33 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QLineEdit,
     QProgressBar,
+    QSizePolicy,
     QSpinBox,
+    QWidget,
 )
 
 from lmg import catalog, gpu
 from lmg.telemetry import format_duration
-from lmg.ui.components import Banner, Card, Page, Pill, Segmented, button, field, hbox, label
-from lmg.ui.pages.common import LogView
+from lmg.ui.components import (
+    Banner,
+    Card,
+    Page,
+    Pill,
+    Segmented,
+    button,
+    field,
+    hbox,
+    label,
+    vbox,
+)
+from lmg.ui.pages.common import CheckpointPicker, LogView
+from lmg.workers.jobs import Job
 from lmg.workers.training import TrainingConfig, resumable
+
+NEW_MODEL, FINE_TUNE = "New model", "Fine-tune a trained model"
+#: Settings suggested when switching to fine-tuning (restored when switching back
+#: if the user did not change them): a lower learning rate, fewer epochs.
+FINE_TUNE_LR, FINE_TUNE_EPOCHS = 0.001, "30"
 
 #: rfdetr variants the teacher menu never offers (not Apache-2.0).
 BLOCKED_TEACHERS = ("rfdetr-atto", "rfdetr-femto", "rfdetr-pico", "rfdetr-xl", "rfdetr-2xl")
@@ -51,9 +75,46 @@ class TrainPage(Page):
         # dataset
         data = Card("Dataset")
         self.data_label = label("", "Small", wrap=True)
-        data.body.addLayout(hbox(self.data_label, None,
+        self.data_label.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                      QSizePolicy.Policy.Preferred)
+        data.body.addLayout(hbox(self.data_label,
                                  button("Choose…", "", lambda: self.navigate.emit("Datasets"))))
         self.body.addWidget(data)
+
+        # start from: a new model, or fine-tune a trained one
+        start = Card("Start from", "train a new model, or keep training one you trained before")
+        self.mode = Segmented([NEW_MODEL, FINE_TUNE], NEW_MODEL)
+        self.mode.changed.connect(self._mode_changed)
+        start.body.addLayout(hbox(self.mode, None))
+        self.fine_tune_panel = QWidget()
+        # never squeezed below its preferred height (the combo would be clipped)
+        self.fine_tune_panel.setSizePolicy(QSizePolicy.Policy.Preferred,
+                                           QSizePolicy.Policy.Minimum)
+        panel = vbox()
+        self.fine_tune_panel.setLayout(panel)
+        self.base_picker = CheckpointPicker(state)
+        self.base_picker.combo.currentIndexChanged.connect(lambda _: self._inspect_base())
+        self.base_picker.combo.lineEdit().editingFinished.connect(self._inspect_base)
+        panel.addLayout(hbox(field("Trained model to fine-tune", self.base_picker), 1))
+        self.base_pill = Pill("choose a checkpoint", "grey")
+        self.base_info = label("", "Small", wrap=True)
+        panel.addLayout(hbox(self.base_pill, self.base_info, 1))
+        self.freeze = QCheckBox("Freeze the backbone (train neck and head only: faster, "
+                                "less memory, good for small datasets)")
+        panel.addWidget(self.freeze)
+        panel.addWidget(label(
+            "The variant and its trained weights come from the checkpoint. If the dataset's "
+            "classes differ, a new head is built for them and every weight that still fits "
+            "is kept. A fine-tune writes a new run; the original is never changed.",
+            "Faint", wrap=True))
+        start.body.addWidget(self.fine_tune_panel)
+        self.fine_tune_panel.setVisible(False)
+        self.body.addWidget(start)
+        self._base: dict | None = None
+        self._base_error = ""
+        self._base_job: Job | None = None
+        self._base_wanted = ""
+        self._suggested: tuple[float, str] | None = None
 
         # student
         student = Card("Student", "the model you train")
@@ -141,6 +202,7 @@ class TrainPage(Page):
         run = Card("Run", right=self._status_pill())
         self.run_name = QLineEdit()
         self.run_name.setPlaceholderText("run name (default: variant-date-time)")
+        self.run_name.setMinimumWidth(320)
         self.resume_combo = QComboBox()
         self.resume_combo.setMinimumWidth(260)
         self.start_button = button("Start training", "Primary", self.start)
@@ -159,6 +221,17 @@ class TrainPage(Page):
         run.body.addLayout(hbox(self.start_button, self.pause_button, self.stop_button, None,
                                 self.resume_button))
         run.body.addLayout(hbox(self.progress, self.progress_label))
+        self.done_banner = Banner("ok", "Training finished")
+        self.fine_tune_button = button("Fine-tune this model", "Primary",
+                                       self.fine_tune_finished,
+                                       tip="Keep training best.pt, e.g. on a new dataset")
+        self.validate_button = button("Validate", "", self.validate_finished,
+                                      tip="Evaluate best.pt in Validate & Predict")
+        self.done_banner.layout().addLayout(hbox(self.fine_tune_button,
+                                                 self.validate_button, None))
+        self.done_banner.setVisible(False)
+        self._done_checkpoint = ""
+        run.body.addWidget(self.done_banner)
         run.body.addWidget(self.log)
         self.body.addWidget(run)
 
@@ -186,6 +259,7 @@ class TrainPage(Page):
     # -- state ------------------------------------------------------------------
 
     def refresh(self) -> None:
+        self.base_picker.refresh()
         self.resume_combo.clear()
         for run in self.state.runs():
             if resumable(run):
@@ -210,13 +284,146 @@ class TrainPage(Page):
             f"<b>{choice.label}</b> · {choice.num_images:,} train images · "
             f"{len(choice.class_names)} classes" + ("" if choice.has_val else " · no val split")
             if choice else "No dataset selected. Choose one in Datasets.")
-        ready = status.cuda and choice is not None and not running
+        fine_tune = self.fine_tuning
+        base_ok = not fine_tune or (self._base is not None and not self._base_error)
+        ready = status.cuda and choice is not None and not running and base_ok
         self.start_button.setEnabled(ready)
-        self.start_button.setToolTip("" if status.cuda else "Disabled: no CUDA GPU")
+        self.start_button.setText("Start fine-tuning" if fine_tune else "Start training")
+        self.start_button.setToolTip(
+            "Disabled: no CUDA GPU" if not status.cuda
+            else "Choose a trained checkpoint to fine-tune" if not base_ok else "")
+        self.student.setEnabled(not fine_tune)
+        self.mode.setEnabled(not running)
+        self.freeze.setEnabled(not running)
+        if fine_tune:
+            self._describe_base()
         self.resume_button.setEnabled(status.cuda and not running
                                       and self.resume_combo.count() > 0)
         self.pause_button.setEnabled(running)
         self.stop_button.setEnabled(running)
+
+    # -- fine-tuning ------------------------------------------------------------------
+
+    @property
+    def fine_tuning(self) -> bool:
+        return self.mode.value == FINE_TUNE
+
+    def _mode_changed(self, option: str) -> None:
+        fine_tune = option == FINE_TUNE
+        self.fine_tune_panel.setVisible(fine_tune)
+        if fine_tune:
+            # suggest gentler settings, remembering what to restore
+            if self._suggested is None:
+                self._suggested = (self.lr.value(), self.epoch_preset.value)
+                self.lr.setValue(FINE_TUNE_LR)
+                if self.epoch_preset.value != "Custom":
+                    self.epoch_preset.set(FINE_TUNE_EPOCHS)
+                    self._preset_changed(FINE_TUNE_EPOCHS)
+            self.base_picker.refresh()
+            self._base_wanted = ""  # always re-read: the file may have been retrained
+            self._inspect_base()
+        else:
+            if self._suggested is not None:
+                lr, preset = self._suggested
+                if abs(self.lr.value() - FINE_TUNE_LR) < 1e-9:
+                    self.lr.setValue(lr)
+                if self.epoch_preset.value == FINE_TUNE_EPOCHS and preset != "Custom":
+                    self.epoch_preset.set(preset)
+                    self._preset_changed(preset)
+            self._suggested = None
+        self._sync()
+
+    def _inspect_base(self) -> None:
+        """Read the chosen checkpoint's record (variant, classes, size) off the UI thread."""
+        if not self.fine_tuning:
+            return
+        path = self.base_picker.path()
+        if path == self._base_wanted and (self._base is not None or self._base_error
+                                          or self._base_job is not None):
+            return
+        self._base_wanted, self._base, self._base_error = path, None, ""
+        if not path:
+            self.base_pill.set("choose a checkpoint", "grey")
+            self.base_info.setText("Train a model first, or Browse to a best.pt / last.pt.")
+            self._sync()
+            return
+        if not Path(path).is_file():
+            self._base_error = f"{path} does not exist"
+            self._describe_base()
+            self._sync()
+            return
+        self.base_pill.set("reading…", "info")
+        self.base_info.setText(Path(path).name)
+        from lmg import tasks
+
+        job = Job(lambda _progress, p=path: tasks.checkpoint_info(p), self)
+        job.finished.connect(lambda info, p=path: self._base_read(p, info, ""))
+        job.failed.connect(lambda message, p=path: self._base_read(p, None, message))
+        self._base_job = job
+        job.start()
+        self._sync()
+
+    def _base_read(self, path: str, info: dict | None, error: str) -> None:
+        self._base_job = None
+        if path != self._base_wanted:  # the choice changed meanwhile
+            self._inspect_base()
+            return
+        if info is not None and info.get("fused"):
+            error = (f"{Path(path).name} was fused for inference and cannot be trained; "
+                     "choose an unfused best.pt or last.pt")
+        self._base, self._base_error = info, error.split(": ", 1)[-1] if error else ""
+        if info is not None and not error:
+            self.image_size.setValue(int(info["image_size"]))
+            index = self.student.findData(info["variant"])
+            if index >= 0:
+                self.student.setCurrentIndex(index)
+        self._sync()
+
+    def _describe_base(self) -> None:
+        if self._base_error:
+            self.base_pill.set("cannot fine-tune", "fail")
+            self.base_info.setText(self._base_error)
+            return
+        info = self._base
+        if info is None:
+            return
+        parts = [f"<b>{info['variant']}</b>", f"{len(info['class_names'])} classes",
+                 f"{info['image_size']} px"]
+        if info.get("epoch"):
+            parts.append(f"trained {info['epoch']} epochs")
+        if info.get("metric") is not None:
+            parts.append(f"best mAP50:95 {info['metric']:.4f}")
+        text = " · ".join(parts)
+        choice = self.state.dataset
+        if choice is not None and choice.class_names:
+            if list(choice.class_names) == list(info["class_names"]):
+                text += "<br>Same classes as the dataset: the whole model keeps its training."
+            else:
+                text += (f"<br>The dataset has different classes ({len(choice.class_names)} "
+                         f"vs {len(info['class_names'])}): a new classification head is "
+                         "built; backbone, neck and box weights are kept.")
+        self.base_pill.set("ready", "ok")
+        self.base_info.setText(text)
+
+    def shutdown(self) -> None:
+        """Let a checkpoint read finish before the window goes away."""
+        if self._base_job is not None:
+            self._base_job.wait(30_000)
+
+    def fine_tune_finished(self) -> None:
+        """Switch to fine-tune mode with the run that just finished."""
+        path = self._done_checkpoint
+        self.done_banner.setVisible(False)
+        self.base_picker.refresh()
+        if path:
+            self.base_picker.set_path(path)
+        self.mode.set(FINE_TUNE)
+        self._mode_changed(FINE_TUNE)
+
+    def validate_finished(self) -> None:
+        if self._done_checkpoint:
+            self.state.focus_checkpoint(self._done_checkpoint)
+        self.navigate.emit("Validate & Predict")
 
     def _update_effective(self) -> None:
         self.effective.setText(f"effective batch {self.batch.value() * self.accum.value()}")
@@ -252,9 +459,17 @@ class TrainPage(Page):
     # -- config -------------------------------------------------------------------
 
     def config(self) -> TrainingConfig:
-        name = self.student.currentData()
+        base = None
+        if self.fine_tuning:
+            if self._base is None or self._base_error:
+                raise ValueError(self._base_error or "choose a trained checkpoint to fine-tune")
+            base = self._base
+        name = base["variant"] if base else self.student.currentData()
         item = catalog.student(name)
-        run_name = self.run_name.text() or f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        default = (f"{Path(base['path']).parent.name}-ft-{stamp}" if base
+                   else f"{name}-{stamp}")
+        run_name = self.run_name.text().strip() or default
         choice = self.state.dataset
         teacher = self.teacher.currentData() if self.use_teacher.isChecked() else None
         if teacher is not None and not catalog.teacher_allowed(teacher)[0]:
@@ -272,6 +487,8 @@ class TrainPage(Page):
             distill_box=self.distill_box.isChecked() and item.task == "detect",
             distill_soft=self.distill_soft.isChecked() and item.dense,
             distill_weight=self.distill_weight.value(),
+            base_checkpoint=base["path"] if base else None,
+            freeze_backbone=bool(base) and self.freeze.isChecked(),
         )
 
     # -- actions ------------------------------------------------------------------
@@ -298,7 +515,13 @@ class TrainPage(Page):
             self.log.add(f"could not start: {error}")
             return
         self.state.begin_run(config.run_dir, config.epochs, resume=False)
-        self.log.add(f"started {config.student} -> {config.run_dir}")
+        self.done_banner.setVisible(False)
+        if config.base_checkpoint:
+            self.log.add(f"fine-tuning {Path(config.base_checkpoint).parent.name}/"
+                         f"{Path(config.base_checkpoint).name} -> {config.run_dir}"
+                         + (" (backbone frozen)" if config.freeze_backbone else ""))
+        else:
+            self.log.add(f"started {config.student} -> {config.run_dir}")
         self._running_ui()
         self.navigate.emit("Live Dashboard")
 
@@ -314,6 +537,7 @@ class TrainPage(Page):
             self._sync()
             return
         self.state.begin_run(config.run_dir, config.epochs, resume=True)
+        self.done_banner.setVisible(False)
         self.log.add(f"resuming {Path(run_dir).name} from last.pt")
         self._running_ui()
 
@@ -368,7 +592,25 @@ class TrainPage(Page):
         if not stopped:
             self.progress.setValue(1000)
             self.log.add("training finished")
+            self._show_done(result)
         self.refresh()
+
+    def _show_done(self, result: object) -> None:
+        run_dir = Path(result.get("run_dir", "")) if isinstance(result, dict) else None
+        if run_dir is None and self.session.config is not None:
+            run_dir = Path(self.session.config.run_dir)
+        checkpoint = next((run_dir / name for name in ("best.pt", "last.pt")
+                           if run_dir is not None and (run_dir / name).is_file()), None)
+        if checkpoint is None:
+            return
+        self._done_checkpoint = str(checkpoint)
+        metrics = result.get("metrics") if isinstance(result, dict) else None
+        score = (f" · mAP50:95 {metrics['map50_95']:.4f}"
+                 if isinstance(metrics, dict) and "map50_95" in metrics else "")
+        self.done_banner.set("Training finished",
+                             f"{run_dir.name}/{checkpoint.name}{score}. Fine-tune it on "
+                             "another dataset or with new settings, or validate it.")
+        self.done_banner.setVisible(True)
 
     def _failed(self, message: str) -> None:
         self.status_pill.set("failed", "fail")

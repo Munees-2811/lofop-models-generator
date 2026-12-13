@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QCheckBox, QGridLayout, QListWidget, QListWidgetItem
+from PySide6.QtWidgets import QCheckBox, QGridLayout, QListWidget, QListWidgetItem, QProgressBar
 
-from lmg import catalog
+from lmg import catalog, tasks
 from lmg.charts.live import BarChart
 from lmg.state import DatasetChoice
+from lmg.telemetry import format_duration
 from lmg.ui.components import (
     Banner,
     Card,
@@ -18,51 +20,71 @@ from lmg.ui.components import (
     Pill,
     Segmented,
     StatStrip,
+    TaskBar,
     button,
     field,
     hbox,
     label,
 )
-from lmg.ui.pages.common import (
-    Forwarding,
-    ImageView,
-    LogView,
-    PathField,
-    class_names,
-    custom_spec,
-    load_split,
-)
-from lmg.workers.jobs import Job
+from lmg.ui.pages.common import ImageView, LogView, PathField, custom_spec
+from lmg.workers.process import ProcessJob
 
 FORMATS = {"COCO": "coco", "YOLO": "yolo", "VOC": "voc"}
 
+# Kept importable from here, as in 0.1.
+check_dataset = tasks.check_dataset
 
-def check_dataset(data: Any, progress) -> dict[str, Any]:
-    """Load every split, validate it and count it (runs on a worker thread)."""
-    from lofop.data import compute_stats, validate_dataset
-
-    result: dict[str, Any] = {"splits": {}}
-    for split in ("train", "val"):
-        try:
-            dataset = load_split(data, split)
-        except KeyError:
-            continue
-        progress(f"{split}: {len(dataset.samples)} images, validating…")
-        report = validate_dataset(dataset)
-        stats = compute_stats(dataset)
-        result["splits"][split] = {"report": report, "stats": stats}
-        result.setdefault("class_names", class_names(dataset))
-    if "train" not in result["splits"]:
-        raise ValueError("the dataset has no train split")
-    return result
+_PHASES = {"starting": "connecting…", "extracting": "extracting", "preparing":
+           "preparing annotations…", "done": "finishing…"}
 
 
-def download(name: str, progress) -> Any:
-    """``lofop.data.download_dataset`` with its log streamed as progress."""
-    from lofop.data import download_dataset
+class Rate:
+    """Smoothed bytes per second from (time, bytes) samples."""
 
-    with Forwarding("lofop.data", progress):
-        return download_dataset(name)
+    def __init__(self) -> None:
+        self.last: tuple[float, int] | None = None
+        self.value: float | None = None
+
+    def add(self, done: int, now: float | None = None) -> float | None:
+        now = time.monotonic() if now is None else now
+        if self.last is not None and now - self.last[0] >= 0.5:
+            sample = max(done - self.last[1], 0) / (now - self.last[0])
+            self.value = sample if self.value is None else 0.8 * self.value + 0.2 * sample
+            self.last = (now, done)
+        elif self.last is None:
+            self.last = (now, done)
+        return self.value
+
+
+def describe_download(info: dict[str, Any], rate: float | None) -> tuple[float | None, str, str]:
+    """``(fraction or None, pill text, detail text)`` for one progress report."""
+    phase = info.get("phase", "download")
+    done, total = int(info.get("done_bytes", 0)), max(int(info.get("all_bytes", 1)), 1)
+    fraction = min(done / total, 1.0)
+    where = f"file {info.get('index', 1)} of {info.get('files', 1)}"
+    name = Path(str(info.get("file", ""))).name
+    if phase == "extracting":
+        return None, "extracting…", f"{where} · extracting {name}…"
+    if phase != "download":
+        return None, _PHASES.get(phase, phase), _PHASES.get(phase, phase)
+    current = (f"{name} {tasks.human_bytes(info.get('received', 0))} / "
+               f"{tasks.human_bytes(info.get('total', 0))}" if name else "")
+    overall = f"{tasks.human_bytes(done)} of {tasks.human_bytes(total)}"
+    speed = ""
+    if rate:
+        speed = f" · {tasks.human_bytes(rate)}/s · {format_duration((total - done) / rate)} left"
+    return fraction, f"downloading {fraction * 100:.0f}%", f"{overall}{speed}\n{where} · {current}"
+
+
+def download_size(name: str, size_gb: float) -> str:
+    """The download size in the units the progress text uses (from the file list)."""
+    try:
+        from lofop.data import DATASETS
+
+        total = sum(tasks.parse_size(item.size) for item in DATASETS[name].files)
+    except Exception:  # noqa: BLE001 - fall back to the hub's own figure
+        total = 0
+    return tasks.human_bytes(total) if total else f"{size_gb:g} GB"
 
 
 class HubTile(Card):
@@ -71,15 +93,65 @@ class HubTile(Card):
         super().__init__(name, right=self.status)
         self.name = name
         self.body.addWidget(label(title, "Small", wrap=True))
-        self.body.addWidget(label(f"{size_gb:g} GB download", "Faint"))
+        self.size_label = label(f"{download_size(name, size_gb)} download", "Faint")
+        self.body.addWidget(self.size_label)
+        self.bar = QProgressBar()
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(8)
+        self.detail = label("", "Note", wrap=True)
         self.download = button("Download", "Primary")
         self.use = button("Use", "Accept")
-        self.body.addLayout(hbox(self.download, self.use, None))
+        self.cancel = button("Cancel", "Danger")
+        self.body.addWidget(self.bar)
+        self.body.addWidget(self.detail)
+        self.body.addLayout(hbox(self.download, self.use, self.cancel, None))
+        self.body.addStretch(1)  # tiles in a row align to the top while one grows
+        self.rate = Rate()
+        self.prepared = False
+        self._idle()
+
+    def _idle(self) -> None:
+        self.bar.setVisible(False)
+        self.cancel.setVisible(False)
+        self.download.setVisible(True)
+        self.use.setVisible(True)
 
     def set_prepared(self, prepared: bool) -> None:
+        self.prepared = prepared
         self.status.set("ready" if prepared else "not downloaded", "ok" if prepared else "grey")
         self.download.setText("Re-check" if prepared else "Download")
         self.use.setEnabled(prepared)
+
+    def started(self) -> None:
+        self.rate = Rate()
+        self.status.set("starting…", "info")
+        self.bar.setRange(0, 0)
+        self.bar.setVisible(True)
+        self.detail.setText("starting the download worker…")
+        self.download.setVisible(False)
+        self.use.setVisible(False)
+        self.cancel.setVisible(True)
+        self.cancel.setEnabled(True)
+
+    def show_progress(self, info: dict[str, Any]) -> None:
+        rate = self.rate.add(int(info.get("done_bytes", 0))) \
+            if info.get("phase") == "download" else self.rate.value
+        fraction, pill, detail = describe_download(info, rate)
+        if fraction is None:
+            self.bar.setRange(0, 0)
+        else:
+            self.bar.setRange(0, 1000)
+            self.bar.setValue(int(fraction * 1000))
+        self.status.set(pill, "info")
+        self.detail.setText(detail)
+
+    def stopped(self, text: str, *, resumable: bool) -> None:
+        self._idle()
+        self.set_prepared(self.prepared)
+        if resumable and not self.prepared:
+            self.status.set("paused", "warn")
+            self.download.setText("Resume download")
+        self.detail.setText(text)
 
 
 class DatasetsPage(Page):
@@ -89,7 +161,9 @@ class DatasetsPage(Page):
         super().__init__("Datasets", "Download a hub dataset or load your own, check its "
                                      "health, preview a training batch.")
         self.state = state
-        self.job: Job | None = None
+        self.job: ProcessJob | None = None          # check or preview
+        self.download_job: ProcessJob | None = None
+        self.download_name: str | None = None
         self.pending: tuple[str, Any] | None = None
 
         # hub
@@ -101,6 +175,7 @@ class DatasetsPage(Page):
             tile = HubTile(name, title, size)
             tile.download.clicked.connect(lambda _=False, n=name: self.download(n))
             tile.use.clicked.connect(lambda _=False, n=name: self.load(n, n))
+            tile.cancel.clicked.connect(self.cancel_download)
             self.tiles[name] = tile
             grid.addWidget(tile, index // 4, index % 4)
         hub.body.addLayout(grid)
@@ -123,6 +198,8 @@ class DatasetsPage(Page):
 
         # health
         self.health = Card("Health", "load a dataset to check it")
+        self.check_bar = TaskBar()
+        self.check_bar.cancel_requested.connect(self.cancel_job)
         self.stats = StatStrip([("Images", "—", "train"), ("Boxes", "—", "train"),
                                 ("Classes", "—", ""), ("Empty images", "—", ""),
                                 ("Val images", "—", "")])
@@ -132,8 +209,10 @@ class DatasetsPage(Page):
         self.issues.setMaximumHeight(150)
         self.issues.setVisible(False)
         self.distribution = BarChart("Boxes per class (train)", height=700)
+        self.distribution.setVisible(False)
         self.use_button = button("Use for training", "Accept", self.use_for_training)
         self.use_button.setEnabled(False)
+        self.health.body.addWidget(self.check_bar)
         self.health.body.addWidget(self.stats)
         self.health.body.addWidget(self.verdict)
         self.health.body.addWidget(self.issues)
@@ -147,8 +226,11 @@ class DatasetsPage(Page):
         self.preview_strong.setChecked(True)
         self.preview_button = button("Render preview", "", self.render_preview)
         self.preview_button.setEnabled(False)
+        self.preview_bar = TaskBar()
+        self.preview_bar.cancel_requested.connect(self.cancel_job)
         self.preview = ImageView("No preview yet", min_height=320)
         preview.body.addLayout(hbox(self.preview_strong, None, self.preview_button))
+        preview.body.addWidget(self.preview_bar)
         preview.body.addWidget(self.preview)
         self.body.addWidget(preview)
         log = Card("Activity")
@@ -162,46 +244,98 @@ class DatasetsPage(Page):
 
     def refresh(self) -> None:
         try:
-            from lofop.data import prepared_dataset
+            from lofop.data.hub import prepared_dataset
         except ImportError:
             return
         for name, tile in self.tiles.items():
+            if name == self.download_name:
+                continue
             try:
                 tile.set_prepared(prepared_dataset(name) is not None)
             except Exception:  # noqa: BLE001 - an unreadable record reads as "not ready"
                 tile.set_prepared(False)
+        self._sync_tiles()
+
+    def _sync_tiles(self) -> None:
+        downloading = self.download_job is not None and self.download_job.running
+        for name, tile in self.tiles.items():
+            if name != self.download_name:
+                tile.download.setEnabled(not downloading)
+                tile.download.setToolTip("Another download is running" if downloading else "")
+
+    def download(self, name: str) -> None:
+        if self.download_job is not None and self.download_job.running:
+            self.log.add("one download at a time: wait or cancel the current one")
+            return
+        tile = self.tiles[name]
+        self.download_name = name
+        job = ProcessJob(tasks.download_dataset, name, parent=self)
+        job.progress.connect(lambda info, t=tile: self._download_progress(t, info))
+        job.finished.connect(lambda _: self._download_done(name))
+        job.failed.connect(lambda message: self._download_stopped(name, f"failed: {message}"))
+        job.cancelled.connect(lambda: self._download_stopped(
+            name, "cancelled; the partial file is kept, so Resume continues from it"))
+        self.download_job = job
+        tile.started()
+        self.log.add(f"downloading {name}…")
+        job.start()
+        self._sync_tiles()
+
+    def _download_progress(self, tile: HubTile, info: Any) -> None:
+        if isinstance(info, dict):
+            tile.show_progress(info)
+        else:
+            self.log.add(str(info))
+
+    def cancel_download(self) -> None:
+        if self.download_job is not None:
+            self.download_job.cancel()
+
+    def _download_done(self, name: str) -> None:
+        self.download_name = None
+        self.tiles[name].stopped("downloaded and prepared", resumable=False)
+        self.log.add(f"{name} is ready")
+        self.refresh()
+        self.load(name, name)
+
+    def _download_stopped(self, name: str, why: str) -> None:
+        self.download_name = None
+        self.log.add(f"{name}: download {why}")
+        self.refresh()
+        self.tiles[name].stopped(f"Download {why}", resumable=True)
+
+    # -- background jobs (check, preview) ---------------------------------------------
 
     def _busy(self) -> bool:
         if self.job is not None and self.job.running:
-            self.log.add("another dataset job is still running")
+            self.log.add("wait for the current check or preview, or cancel it")
             return True
         return False
 
-    def _run(self, fn, done, what: str) -> None:
-        self.job = Job(fn, self)
-        self.job.progress.connect(self.log.add)
-        self.job.finished.connect(done)
-        self.job.failed.connect(lambda message: self._failed(what, message))
+    def cancel_job(self) -> None:
+        if self.job is not None:
+            self.job.cancel()
+
+    def _start(self, bar: TaskBar, what: str, fn, *args, done=None, **kwargs) -> None:
+        job = ProcessJob(fn, *args, parent=self, **kwargs)
+        job.progress.connect(lambda message: (self.log.add(str(message)),
+                                              bar.set(None, str(message))))
+        job.finished.connect(lambda result: (bar.finish(""), done(result)))
+        job.failed.connect(lambda message: (bar.fail(f"{what} failed: {message}"),
+                                            self._failed(what, message)))
+        job.cancelled.connect(lambda: (bar.finish(f"{what} cancelled"),
+                                       self.log.add(f"{what} cancelled")))
+        self.job = job
+        bar.start(f"{what}…")
         self.log.add(f"{what}…")
-        self.job.start()
+        job.start()
 
     def _failed(self, what: str, message: str) -> None:
         self.log.add(f"{what} failed: {message}")
         self.verdict.setObjectName("ErrorBanner")
+        self.verdict.style().unpolish(self.verdict)
         self.verdict.style().polish(self.verdict)
         self.verdict.set(f"{what} failed", message)
-
-    def download(self, name: str) -> None:
-        if self._busy():
-            return
-        self.tiles[name].status.set("downloading…", "info")
-
-        def done(prepared: Any) -> None:
-            self.log.add(f"{name} is ready")
-            self.refresh()
-            self.load(name, name)
-
-        self._run(lambda progress: download(name, progress), done, f"downloading {name}")
 
     # -- check --------------------------------------------------------------------
 
@@ -223,8 +357,8 @@ class DatasetsPage(Page):
         self.pending = (title, data)
         self.use_button.setEnabled(False)
         self.preview_button.setEnabled(False)
-        self._run(lambda progress: check_dataset(data, progress), self._checked,
-                  f"checking {title}")
+        self._start(self.check_bar, f"checking {title}", tasks.check_dataset, data,
+                    done=self._checked)
 
     def _checked(self, result: dict[str, Any]) -> None:
         self.checked = result
@@ -247,8 +381,7 @@ class DatasetsPage(Page):
                 severity = str(getattr(issue.severity, "value", issue.severity)).lower()
                 errors += severity == "error"
                 warnings += severity == "warning"
-                item = QListWidgetItem(f"[{split}] {severity}: {issue.message}")
-                self.issues.addItem(item)
+                self.issues.addItem(QListWidgetItem(f"[{split}] {severity}: {issue.message}"))
         if errors:
             kind, head = "ErrorBanner", f"{errors} error(s), {warnings} warning(s)"
             text = "Fix the errors before training; LOFOP refuses invalid datasets."
@@ -263,6 +396,7 @@ class DatasetsPage(Page):
         per_class = sorted(stats.per_category.items(), key=lambda kv: kv[1], reverse=True)
         self.distribution.set_items([(name, float(count)) for name, count in per_class[:40]],
                                     scores=False)
+        self.distribution.setVisible(bool(per_class))
         self.issues.setVisible(self.issues.count() > 0)
         self.use_button.setEnabled(not errors)
         self.preview_button.setEnabled(not errors)
@@ -288,14 +422,6 @@ class DatasetsPage(Page):
         _, data = self.pending
         names = list(self.checked["class_names"]) if self.checked else []
         out = self.state.home / "previews" / "batch_preview.png"
-        strong = self.preview_strong.isChecked()
-
-        def work(progress) -> Path:
-            from lofop import LOFOP
-
-            # Rendering a batch runs no network: the CPU is fine and leaves the GPU free.
-            model = LOFOP("lofop-n", device="cpu", class_names=names or None)
-            return model.preview_batch(data=data, output_path=out, strong_augment=strong)
 
         def done(path: Path) -> None:
             from PySide6.QtGui import QPixmap
@@ -303,7 +429,8 @@ class DatasetsPage(Page):
             self.preview.show_pixmap(QPixmap(str(path)))
             self.log.add(f"preview written to {path}")
 
-        self._run(work, done, "rendering a batch preview")
+        self._start(self.preview_bar, "rendering a batch preview", tasks.render_preview,
+                    data, names, str(out), self.preview_strong.isChecked(), done=done)
 
 
-__all__ = ["DatasetsPage", "check_dataset"]
+__all__ = ["DatasetsPage", "check_dataset", "describe_download"]

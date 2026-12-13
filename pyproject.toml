@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lofop-models-generator"
-version = "0.1.0"
+version = "0.2.0"
 description = "Desktop studio for building LOFOP detection models: datasets, CUDA training with distillation, live telemetry, validation, export and publishing."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -49,7 +49,7 @@ LOFOP = "https://github.com/tedo001/LOFOP"
 where = ["src"]
 
 [tool.setuptools.package-data]
-lmg = ["assets/*.svg", "assets/fonts/*.ttf", "assets/fonts/*.txt"]
+lmg = ["assets/*.svg", "assets/*.png", "assets/fonts/*.ttf", "assets/fonts/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -14,6 +14,15 @@ lofop-studio            # or: python -m lmg
 
 Requires **LOFOP ≥ 1.3.1** (resumable stops, per-batch events and training hooks).
 
+**Windows installer:** [docs/BUILD_WINDOWS.md](docs/BUILD_WINDOWS.md) shows how to build
+`LOFOP-Studio-<version>-Setup.exe` with PyInstaller and Inno Setup (one script,
+`packaging\build_windows.ps1`). The installed app needs no Python.
+
+<p align="center">
+  <img src="docs/images/fine-tune.png" width="49%" alt="Train & Distill: fine-tuning a trained model">
+  <img src="docs/images/dashboard.png" width="49%" alt="Live Dashboard">
+</p>
+
 ## Training needs an NVIDIA GPU
 
 Training runs **only on CUDA** (`device="cuda"`). It never falls back to the CPU.
@@ -38,11 +47,53 @@ pip install torch --index-url https://download.pytorch.org/whl/cu124
 
 | Workspace | What it does |
 |---|---|
-| **Datasets** | One-click download and preparation of `coco128`, `coco` 2017, `voc` and `objects365`. Also loads local COCO, YOLO or VOC folders. Each dataset gets health cards (`validate_dataset`, `compute_stats`), a class-distribution chart and an augmented `preview_batch`. |
-| **Train & Distill** | Students: `lofop-n/s/m/ex/seg/pos`, `lofop-mb-n/s`, `lf-detr-n/s/ex/seg`. Settings: image size, batch, gradient accumulation (effective batch shown), learning rate, AMP, epoch presets 30/100/300 or custom. Optional teacher: `rtdetr-l`, `rtdetr-x`, `rfdetr-medium` or `rfdetr-large` (Apache-2.0), running in FP16 under `no_grad`. Pause after the epoch, pause now, and resume. |
+| **Datasets** | One-click download and preparation of `coco128`, `coco` 2017, `voc` and `objects365`, with live progress (bytes done of the total, speed, time left, current file) and **Cancel**; a cancelled download resumes where it stopped. Also loads local COCO, YOLO or VOC folders. Each dataset gets health cards (`validate_dataset`, `compute_stats`), a class-distribution chart and an augmented `preview_batch`. |
+| **Train & Distill** | Students: `lofop-n/s/m/ex/seg/pos`, `lofop-mb-n/s`, `lf-detr-n/s/ex/seg`. Settings: image size, batch, gradient accumulation (effective batch shown), learning rate, AMP, epoch presets 30/100/300 or custom. Optional teacher: `rtdetr-l`, `rtdetr-x`, `rfdetr-medium` or `rfdetr-large` (Apache-2.0), running in FP16 under `no_grad`. Pause after the epoch, pause now, and resume. **Fine-tune** a model you trained before, optionally with a frozen backbone. |
 | **Live Dashboard** | Charts: mAP@50:95, mAP@50, precision, recall and F1; total, box, cls, DFL and distillation losses; learning rate, CUDA VRAM and img/s. Also shows ETA and a benchmark table: params, GFLOPs, CUDA FPS, FP32 and INT8 size. |
 | **Validate & Predict** | `evaluate()` with per-class AP, a confusion matrix and an optional teacher-vs-student comparison. Playground for photos, folders, videos and webcam 0, with a confidence slider, class filter, play/pause and scrub bar, and an annotated view side by side with the original. |
 | **Export & Publish** | Optional `fuse()`, then ONNX, TensorRT (FP16/INT8, calibrated on your dataset), OpenVINO, LiteRT or TorchScript. Publishing builds a checked fused `.pt` + `.onnx` release with SHA-256 sums and uploads it to `tedo001/LOFOPV1-WEIGHTS` (or your own repository). |
+
+### Screenshots
+
+| | |
+|---|---|
+| ![Dataset download with progress](docs/images/datasets-download.png) | ![Dataset health and preview](docs/images/datasets.png) |
+| Download progress, speed and time left, with Cancel | Health cards, class distribution, augmented preview |
+| ![Train & Distill](docs/images/train.png) | ![Training finished](docs/images/train-finished.png) |
+| A new model: student, settings, teacher | A finished run offers **Fine-tune this model** and **Validate** |
+| ![Fine-tune](docs/images/fine-tune.png) | ![Live Dashboard](docs/images/dashboard.png) |
+| Fine-tuning a trained `best.pt` | Live Dashboard |
+| ![Validate & Predict](docs/images/validate.png) | ![Export & Publish](docs/images/export.png) |
+| Validate & Predict | Export & Publish |
+| ![Dark theme dashboard](docs/images/dark-dashboard.png) | ![Dark theme fine-tune](docs/images/dark-fine-tune.png) |
+| Dark theme | Dark theme |
+
+### Fine-tuning a trained model
+
+On **Train & Distill**, switch **Start from** to **Fine-tune a trained model**, or press
+**Fine-tune this model** when a run finishes. Then:
+
+1. Pick a `best.pt` or `last.pt` (any run in the studio, or **Browse…**). The card shows
+   its variant, classes, image size, epochs and best mAP.
+2. Choose the dataset to fine-tune on. If its classes match the checkpoint's, the whole
+   model keeps its training. If they differ, a new classification head is built for the
+   new classes and every weight that still fits (backbone, neck, box layers) is copied.
+3. Optionally **Freeze the backbone**: only neck and head train. This is faster, uses
+   less GPU memory and suits small datasets.
+4. The learning rate drops to 0.001 and the epochs to 30 (switching back to **New
+   model** restores your values unless you changed them). Teacher distillation still
+   works.
+
+A fine-tune writes a new run, `<original>-ft-<date>-<time>`. The original run is never
+changed. Fused (inference-only) checkpoints are refused. Fine-tuning runs on CUDA only,
+like all training.
+
+### Cancel anything that takes time
+
+Dataset downloads, health checks, preview rendering, evaluation, benchmarks, exports
+and uploads run in a separate worker process with a progress bar and a **Cancel**
+button. Cancel stops the worker at once and leaves the app ready for the next job.
+Closing the window stops every worker. Training has its own **Pause** buttons (below).
 
 ### Pause and resume
 
@@ -84,7 +135,14 @@ ruff check src tests
 ```
 
 The tests need no GPU. They replace the CUDA checks and train a tiny model on the CPU
-to exercise the worker thread, pause and resume. The app itself never does this.
+to exercise the worker thread, pause, resume and fine-tuning. The app itself never
+does this.
+
+`lofop-studio --self-test report.json` starts the app without a window, probes the GPU,
+runs one background worker and writes a JSON report (exit code 0 when everything works).
+The Windows build script runs it on the frozen app.
+
+The screenshots in `docs/images` come from the app itself, rendered offscreen.
 
 ## License
 

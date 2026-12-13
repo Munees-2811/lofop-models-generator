@@ -45,6 +45,8 @@ class AppState(QObject):
     run_changed = Signal(str)
     run_started = Signal()
     theme_changed = Signal(str)
+    #: A page asks the checkpoint pickers to select this file (e.g. "Validate").
+    checkpoint_focused = Signal(str)
 
     def __init__(self, *, poll_ms: int = 2000, probe: Any = None) -> None:
         super().__init__()
@@ -81,6 +83,9 @@ class AppState(QObject):
     def set_run(self, run_dir: str | Path) -> None:
         self.run_dir = Path(run_dir)
         self.run_changed.emit(str(run_dir))
+
+    def focus_checkpoint(self, path: str | Path) -> None:
+        self.checkpoint_focused.emit(str(path))
 
     def begin_run(self, run_dir: str | Path, epochs: int, *, resume: bool) -> None:
         """Start (or continue, on resume) the telemetry of a run."""
