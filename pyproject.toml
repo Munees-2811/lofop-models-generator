@@ -67,3 +67,5 @@ ignore = ["N802"]  # Qt overrides use camelCase (paintEvent, closeEvent)
 
 [tool.ruff.lint.per-file-ignores]
 "src/lmg/ui/theme.py" = ["E501"]  # one stylesheet rule per line
+# Colab notebooks: one-line #@param form fields, imports where each step needs them.
+"notebooks/*.ipynb" = ["E501", "E402", "I001"]

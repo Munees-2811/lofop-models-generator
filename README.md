@@ -27,6 +27,25 @@ also covers how to make training fit the time you have.
   <img src="docs/images/dashboard.png" width="49%" alt="Live Dashboard">
 </p>
 
+## Google Colab notebooks
+
+No GPU at home? Two notebooks in [`notebooks/`](notebooks/) run in Google Colab's free
+GPU runtime (*Runtime → Change runtime type → T4 GPU*). They use LOFOP and the studio's
+headless helpers (the CUDA gate and teacher distillation); the desktop UI is not needed.
+
+| Notebook | What it does | Open |
+|---|---|---|
+| [`train_coco128_colab.ipynb`](notebooks/train_coco128_colab.ipynb) | Downloads and previews **COCO128**, trains a student (`lofop-n/s/m/ex`, `lofop-mb-n/s`, `lf-detr-n/s`, `lf-backv3-t/s`) with optional RT-DETR / RF-DETR teacher distillation, plots the curves, evaluates, shows predictions, exports a fused ONNX model and checks it on the torch-free runtime, then saves the run to Google Drive or a zip. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tedo001/lofop-models-generator/blob/main/notebooks/train_coco128_colab.ipynb) |
+| [`model_zoo_test_colab.ipynb`](notebooks/model_zoo_test_colab.ipynb) | Tests **every model in `lofop.list_models()`**: opens it, runs it on COCO images (OCR models on a rendered text page, Grounding DINO with your text prompts), times it, counts parameters, exports the native models to ONNX and checks them torch-free, and writes one report table (`zoo_report.csv`) plus a latency chart. A failing model is recorded and the run continues. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tedo001/lofop-models-generator/blob/main/notebooks/model_zoo_test_colab.ipynb) |
+
+Training in the notebook follows the studio's rule: it runs only on CUDA and stops with
+an explanation on a CPU runtime. COCO128 has 128 images: it checks the pipeline end to
+end; train on `coco` for a real model. The native LOFOP models have no published COCO
+weights yet, so the zoo test runs them with random weights (it proves they build,
+predict and export, not their accuracy). `lf-backv3-*` weights are Meta's DINOv3 weights
+(DINOv3 License, not Apache-2.0, gated on the Hugging Face Hub): set `HF_TOKEN` after
+accepting the licence to train them; without it, the zoo test builds them from random weights.
+
 ## Training needs an NVIDIA GPU
 
 Training runs **only on CUDA** (`device="cuda"`). It never falls back to the CPU.

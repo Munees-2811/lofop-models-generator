@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **Google Colab notebooks** in `notebooks/`:
+  - `train_coco128_colab.ipynb` trains a LOFOP student on COCO128 on Colab's GPU, with
+    the studio's CUDA gate and optional teacher distillation, then evaluates, shows
+    predictions, exports a fused ONNX model, checks it torch-free and saves the run.
+  - `model_zoo_test_colab.ipynb` opens, runs, times and (for native models) exports
+    every model in `lofop.list_models()`, and writes one report table.
+
 ### Fixed
 
 - Teacher distillation was slow and kept the CPU at 100%. Each training batch was sent
