@@ -29,7 +29,7 @@ also covers how to make training fit the time you have.
 
 ## Google Colab notebooks
 
-No GPU at home? Two notebooks in [`notebooks/`](notebooks/) run in Google Colab's free
+No GPU at home? Three notebooks in [`notebooks/`](notebooks/) run in Google Colab's free
 GPU runtime (*Runtime → Change runtime type → T4 GPU*). They use LOFOP and the studio's
 headless helpers (the CUDA gate and teacher distillation); the desktop UI is not needed.
 
@@ -37,6 +37,7 @@ headless helpers (the CUDA gate and teacher distillation); the desktop UI is not
 |---|---|---|
 | [`train_coco128_colab.ipynb`](notebooks/train_coco128_colab.ipynb) | Downloads and previews **COCO128**, trains a student (`lofop-n/s/m/ex`, `lofop-mb-n/s`, `lf-detr-n/s`, `lf-backv3-t/s`) with optional RT-DETR / RF-DETR teacher distillation, plots the curves, evaluates, shows predictions, exports a fused ONNX model and checks it on the torch-free runtime, then saves the run to Google Drive or a zip. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tedo001/lofop-models-generator/blob/main/notebooks/train_coco128_colab.ipynb) |
 | [`model_zoo_test_colab.ipynb`](notebooks/model_zoo_test_colab.ipynb) | Tests **every model in `lofop.list_models()`**: opens it, runs it on COCO images (OCR models on a rendered text page, Grounding DINO with your text prompts), times it, counts parameters, exports the native models to ONNX and checks them torch-free, and writes one report table (`zoo_report.csv`) plus a latency chart. A failing model is recorded and the run continues. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tedo001/lofop-models-generator/blob/main/notebooks/model_zoo_test_colab.ipynb) |
+| [`finetune_colab.ipynb`](notebooks/finetune_colab.ipynb) | Fine-tunes **every model you trained** (each `best.pt` under a folder, such as the training notebook's Drive runs: `lofop-*`, `lf-detr-*`, `lf-backv3-*`, `-v1`, detection, segmentation and pose) and the **pretrained RT-DETR / RF-DETR / D-FINE / DEIMv2** models you name, on a COCO128 demo subset with new classes or your own COCO / YOLO dataset (zip upload or Drive folder, Roboflow exports included). With new classes each native model gets a new class head and keeps every other weight plus the rows of the classes both datasets share. Scores each model before and after, exports to ONNX, and writes one comparison table (`finetune_report.csv`). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tedo001/lofop-models-generator/blob/main/notebooks/finetune_colab.ipynb) |
 
 Training in the notebook follows the studio's rule: it runs only on CUDA and stops with
 an explanation on a CPU runtime. COCO128 has 128 images: it checks the pipeline end to

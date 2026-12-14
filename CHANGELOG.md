@@ -10,6 +10,12 @@
     predictions, exports a fused ONNX model, checks it torch-free and saves the run.
   - `model_zoo_test_colab.ipynb` opens, runs, times and (for native models) exports
     every model in `lofop.list_models()`, and writes one report table.
+  - `finetune_colab.ipynb` fine-tunes every trained `best.pt` it finds (the training
+    notebook's runs included) and the pretrained RT-DETR / RF-DETR / D-FINE / DEIMv2
+    models named, on a COCO128 subset with new classes or your own COCO / YOLO dataset.
+    A class change rebuilds the class head and keeps every other weight and the rows of
+    shared classes. Each model is scored before and after, exported to ONNX, and listed
+    in one comparison table. The training notebook links to it.
 
 ### Fixed
 
