@@ -10,6 +10,12 @@
     predictions, exports a fused ONNX model, checks it torch-free and saves the run.
   - `model_zoo_test_colab.ipynb` opens, runs, times and (for native models) exports
     every model in `lofop.list_models()`, and writes one report table.
+  - `train_and_finetune_colab.ipynb` trains a model and then fine-tunes it in one
+    Google Drive project folder, resumable across Colab runtimes: the full training
+    state is saved atomically after every epoch and every few minutes inside long
+    epochs, the run saves and stops before the runtime's time budget ends, and Run all
+    on a new runtime skips finished stages and resumes the current one at the saved
+    epoch and batch. A project refuses to continue with changed model or data settings.
   - `finetune_colab.ipynb` fine-tunes every trained `best.pt` it finds (the training
     notebook's runs included) and the pretrained RT-DETR / RF-DETR / D-FINE / DEIMv2
     models named, on a COCO128 subset with new classes or your own COCO / YOLO dataset.
