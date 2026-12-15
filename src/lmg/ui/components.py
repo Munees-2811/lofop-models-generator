@@ -106,6 +106,30 @@ def pixmap_from_array(array) -> QPixmap:
     return QPixmap.fromImage(image.copy())
 
 
+#: Header and cell text alignment of every data table: left, vertically centred.
+TABLE_ALIGNMENT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+
+
+def align_table(table) -> None:
+    """Left-align a table's header like its cells.
+
+    Qt centres header text by default while cells are left-aligned, so in a
+    stretched table every header looked shifted right of its column's values.
+    The theme gives header sections and cells the same horizontal padding.
+    """
+    table.horizontalHeader().setDefaultAlignment(TABLE_ALIGNMENT)
+
+
+def table_item(text: str):
+    """A read-only, left-aligned table cell."""
+    from PySide6.QtWidgets import QTableWidgetItem
+
+    item = QTableWidgetItem(text)
+    item.setTextAlignment(TABLE_ALIGNMENT)
+    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+    return item
+
+
 # -- pieces ---------------------------------------------------------------------------
 
 

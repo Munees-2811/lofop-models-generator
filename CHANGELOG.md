@@ -25,6 +25,12 @@
 
 ### Fixed
 
+- **Live Dashboard → Benchmark:** the column headers were centred while the values were
+  left-aligned, so every header looked shifted right of its column. Headers and cells are
+  now both left-aligned with the same padding. **Measure** also reports **mAP@50** and
+  **mAP@50-95**, evaluated on the val split of the dataset selected in Datasets (on CUDA
+  when present). Without a dataset with a val split, or when the dataset's classes are not
+  the model's, both read `N/A` and the note under the table says why.
 - **Mouse wheel on the Datasets and Live Dashboard pages.** The charts took every wheel
   event to zoom, so with the pointer over a chart (most of the Live Dashboard) the page
   could not be scrolled. The wheel now always scrolls the page; Ctrl+wheel still zooms

@@ -5,12 +5,22 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QGridLayout, QHeaderView, QTableWidget, QTableWidgetItem
+from PySide6.QtWidgets import QGridLayout, QHeaderView, QTableWidget
 
 from lmg import tasks
 from lmg.charts.live import LiveChart
 from lmg.telemetry import format_duration
-from lmg.ui.components import Card, Page, StatStrip, TaskBar, button, hbox, label
+from lmg.ui.components import (
+    Card,
+    Page,
+    StatStrip,
+    TaskBar,
+    align_table,
+    button,
+    hbox,
+    label,
+    table_item,
+)
 from lmg.ui.pages.common import CheckpointPicker
 from lmg.workers.process import ProcessJob
 
@@ -18,8 +28,10 @@ METRIC_LABELS = {"map50_95": "mAP@50:95", "map50": "mAP@50", "precision": "Preci
                  "recall": "Recall", "f1": "F1"}
 LOSS_LABELS = {"total": "total", "box": "box", "cls": "cls", "dfl": "DFL",
                "quality": "quality", "distill": "distill"}
-BENCH_COLUMNS = ("Model", "Params", "GFLOPs", "CUDA FPS", "CPU FPS", "FP32 size",
-                 "INT8 size (est.)")
+BENCH_COLUMNS = ("Model", "mAP@50", "mAP@50-95", "Params", "GFLOPs", "CUDA FPS", "CPU FPS",
+                 "FP32 size", "INT8 size (est.)")
+#: Shown for a metric that could not be measured (no val split, other classes).
+NOT_MEASURED = "N/A"
 
 
 # Kept importable from here, as in 0.1.
@@ -30,7 +42,13 @@ def bench_row(result: dict[str, Any]) -> list[str]:
     from pathlib import Path
 
     path = Path(result["name"])
-    return [f"{path.parent.name}/{path.name}", f"{result['parameters'] / 1e6:.2f} M",
+
+    def score(key: str) -> str:
+        value = result.get(key)
+        return NOT_MEASURED if value is None else f"{value:.4f}"
+
+    return [f"{path.parent.name}/{path.name}", score("map50"), score("map50_95"),
+            f"{result['parameters'] / 1e6:.2f} M",
             f"{result['flops'] / 1e9:.2f}",
             f"{result['gpu_fps']:.1f}" if result.get("gpu_fps") else "no CUDA",
             f"{result['cpu_fps']:.1f}" if result.get("cpu_fps") else "—",
@@ -67,7 +85,7 @@ class DashboardPage(Page):
         self.charts = charts
         self.body.addLayout(grid)
 
-        bench = Card("Benchmark", "params, FLOPs, speed, size")
+        bench = Card("Benchmark", "accuracy, params, FLOPs, speed, size")
         self.picker = CheckpointPicker(state)
         self.bench_button = button("Measure", "Primary", self.run_benchmark)
         self.bench_note = label("", "Note", wrap=True)
@@ -75,6 +93,7 @@ class DashboardPage(Page):
         self.table.setHorizontalHeaderLabels(BENCH_COLUMNS)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().setVisible(False)
+        align_table(self.table)
         self.table.setMinimumHeight(140)
         bench.body.addLayout(hbox(self.picker, self.bench_button))
         bench.body.addWidget(self.bench_note)
@@ -84,6 +103,7 @@ class DashboardPage(Page):
         bench.body.addWidget(self.table)
         self.body.addWidget(bench)
         self.job: ProcessJob | None = None
+        self._bench_dataset = ""
 
         self._dirty = True
         self.timer = QTimer(self)
@@ -155,8 +175,13 @@ class DashboardPage(Page):
         size = 640
         if self.state.session.config is not None:
             size = self.state.session.config.image_size
+        choice = self.state.dataset
+        data = choice.data if choice is not None and choice.has_val else None
+        self._bench_dataset = choice.label if data is not None else ""
         self.bench_button.setEnabled(False)
-        self.job = ProcessJob(tasks.benchmark, path, size, parent=self)
+        self.job = ProcessJob(tasks.benchmark, path, size, data=data,
+                              class_names=list(choice.class_names) if data is not None else None,
+                              device=self.state.inference_device(), parent=self)
         self.job.progress.connect(lambda message: self.bench_bar.set(None, str(message)))
         self.job.finished.connect(self._bench_done)
         self.job.failed.connect(self._bench_failed)
@@ -178,8 +203,18 @@ class DashboardPage(Page):
         row = self.table.rowCount()
         self.table.insertRow(row)
         for column, text in enumerate(bench_row(result)):
-            self.table.setItem(row, column, QTableWidgetItem(text))
-        self.bench_note.setText("INT8 size is estimated as one byte per parameter.")
+            self.table.setItem(row, column, table_item(text))
+        self.bench_note.setText(f"{self.accuracy_note(result)} INT8 size is estimated as one "
+                                "byte per parameter.")
+
+    def accuracy_note(self, result: dict[str, Any]) -> str:
+        """Where the mAP columns came from, or why they read N/A."""
+        if result.get("map50") is not None:
+            return f"mAP on the {self._bench_dataset} val split."
+        why = result.get("accuracy_note") or "not measured"
+        if not self._bench_dataset:
+            return f"mAP {NOT_MEASURED}: {why}; select a dataset with a val split in Datasets."
+        return f"mAP {NOT_MEASURED}: {why}."
 
     def _bench_failed(self, message: str) -> None:
         self.bench_button.setEnabled(True)

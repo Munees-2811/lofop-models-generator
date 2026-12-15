@@ -80,7 +80,8 @@ def test_benchmark_row(tiny_checkpoint):
 
     result = benchmark(str(tiny_checkpoint), 64, progress=print)
     row = bench_row(result)
-    assert row[0] == "run/best.pt" and row[1].endswith(" M") and row[5].endswith(" MB")
+    assert row[0] == "run/best.pt" and row[1] == row[2] == "N/A"
+    assert row[3].endswith(" M") and row[7].endswith(" MB")
 
 
 def test_telemetry_resumes_with_the_run(qtbot, tmp_path):

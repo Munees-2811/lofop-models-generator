@@ -264,8 +264,16 @@ def evaluate(path: str, data: Any, device: str, teacher: str | None, *,
     return result
 
 
-def benchmark(path: str, image_size: int, *, progress: Progress) -> dict[str, Any]:
-    """Parameters, FLOPs, speed and size of a checkpoint (``benchmark_model``)."""
+def benchmark(path: str, image_size: int, *, progress: Progress, data: Any = None,
+              class_names: list[str] | None = None, device: str = "cpu") -> dict[str, Any]:
+    """Parameters, FLOPs, speed, size and accuracy of a checkpoint.
+
+    Speed and size come from ``benchmark_model``. With ``data`` (a dataset
+    with a val split) the model is also evaluated on ``device`` and the result
+    carries ``map50`` / ``map50_95``; without it, or when the dataset's classes
+    are not the model's (``class_names``), they are ``None`` and
+    ``accuracy_note`` says why.
+    """
     from lofop import LOFOP
     from lofop.utils import benchmark_model
 
@@ -273,9 +281,22 @@ def benchmark(path: str, image_size: int, *, progress: Progress) -> dict[str, An
     model = LOFOP(path, device="cpu")
     progress("counting FLOPs and timing (CUDA when present)")
     report = benchmark_model(model.model, getattr(model, "name", path), image_size=image_size)
-    return {"name": path, "parameters": report.parameters, "flops": report.flops,
-            "gpu_fps": report.gpu_fps, "cpu_fps": report.cpu_fps,
-            "size_mb": report.size_mb, "int8_mb": report.parameters / 1e6}
+    result = {"name": path, "parameters": report.parameters, "flops": report.flops,
+              "gpu_fps": report.gpu_fps, "cpu_fps": report.cpu_fps,
+              "size_mb": report.size_mb, "int8_mb": report.parameters / 1e6,
+              "map50": None, "map50_95": None, "accuracy_note": "no validation dataset loaded"}
+    if data is None:
+        return result
+    if class_names is not None and list(class_names) != list(model.class_names):
+        result["accuracy_note"] = ("the selected dataset's classes are not this model's, so "
+                                   "mAP would be meaningless")
+        return result
+    progress(f"evaluating on the val split ({device})")
+    scored = LOFOP(path, device=device) if device != "cpu" else model
+    metrics = scored.evaluate(data)
+    result.update(map50=float(metrics.map50), map50_95=float(metrics.map50_95),
+                  accuracy_note="")
+    return result
 
 
 def calibration_inputs(data: Any, image_size: int, count: int = 64) -> list:
