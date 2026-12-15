@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from lmg import catalog, tasks
 from lmg.charts.live import BarChart, MatrixTable
+from lmg.state import DatasetChoice
 from lmg.ui.components import (
     Card,
     Page,
@@ -40,6 +41,7 @@ from lmg.ui.pages.common import (
     CheckpointPicker,
     ImageView,
 )
+from lmg.ui.pages.error_analysis import ErrorAnalysisPanel
 from lmg.workers.process import ProcessJob
 
 # Kept importable from here, as in 0.1.
@@ -121,6 +123,8 @@ class FrameSource:
 
 
 class ValidatePage(Page):
+    navigate = Signal(str)
+
     def __init__(self, state) -> None:
         super().__init__("Validate & Predict", "Evaluation and inference run on CUDA when "
                                                "present, else on the CPU (inference only).")
@@ -168,6 +172,12 @@ class ValidatePage(Page):
         evaluate_card.body.addWidget(self.no_results)
         evaluate_card.body.addWidget(self.results)
         self.body.addWidget(evaluate_card)
+
+        # error analysis (after an evaluation)
+        self.analysis = ErrorAnalysisPanel(state.home)
+        self.analysis.fine_tune_requested.connect(self._fine_tune_on)
+        self.body.addWidget(self.analysis)
+        self._evaluating: tuple[str, Any] | None = None
 
         # predict
         predict = Card("Predict", "side by side: original and annotated")
@@ -239,6 +249,7 @@ class ValidatePage(Page):
         teacher = self.teacher.currentData() if self.compare.isChecked() else None
         device = self.state.inference_device()
         self.eval_button.setEnabled(False)
+        self._evaluating = (path, choice)
         self.job = ProcessJob(tasks.evaluate, path, choice.data, device, teacher, parent=self)
         self.job.progress.connect(lambda message: self.eval_bar.set(None, str(message)))
         self.job.finished.connect(self._evaluated)
@@ -256,6 +267,21 @@ class ValidatePage(Page):
         self.show_metrics(result["metrics"], result["names"], result.get("rows"))
         self.eval_bar.finish("")
         self.eval_note.setText("evaluation done")
+        if self._evaluating is not None:
+            path, choice = self._evaluating
+            self.analysis.load(result.get("records"), result["names"],
+                               dataset_label=choice.label, data=choice.data, checkpoint=path)
+            if result.get("records") is None:
+                self.eval_note.setText("evaluation done (error analysis needs a LOFOP model)")
+
+    def _fine_tune_on(self, checkpoint: str, exported: dict) -> None:
+        """Select an exported hard-example folder and fine-tune ``checkpoint`` on it."""
+        self.state.set_dataset(DatasetChoice(
+            label=Path(exported["path"]).name, data=exported["data"],
+            class_names=list(exported["class_names"]), num_images=int(exported["images"]),
+            has_val=False))
+        self.state.request_fine_tune(checkpoint)
+        self.navigate.emit("Train & Distill")
 
     def _eval_failed(self, message: str) -> None:
         self.eval_button.setEnabled(True)
@@ -439,6 +465,7 @@ class ValidatePage(Page):
     def shutdown(self) -> None:
         """The window is closing: release any camera or file still open."""
         self.stop_source()
+        self.analysis.shutdown()
 
     def _tick(self) -> None:
         if self.source is None:

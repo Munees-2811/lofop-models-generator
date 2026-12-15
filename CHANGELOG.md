@@ -23,6 +23,17 @@
     shared classes. Each model is scored before and after, exported to ONNX, and listed
     in one comparison table. The training notebook links to it.
 
+- **Validate & Predict → Error Analysis.** After **Evaluate**, an Error Analysis panel
+  lists the model's mistakes on the val split: **False positives**, **False negatives**,
+  **Class confusion** and **Low-confidence hits**, with counts, a class filter and sorting
+  (highest-confidence false positives first, lowest-IoU misses first). Selecting a finding
+  shows the image twice, ground truth and predictions, colour-coded with IoU and confidence
+  badges; IoU, confidence and the low-confidence band are adjustable.
+  **Export hard examples** writes the images behind the shown findings, with their labels,
+  as a new COCO or YOLO dataset in `~/LOFOP-Studio/datasets/<dataset>-hard-examples/`
+  (never overwriting; a `-2`, `-3` … folder is used instead), and **Fine-tune on these**
+  opens Train & Distill in Fine-tune mode with that dataset and the evaluated checkpoint.
+
 ### Fixed
 
 - **Validate & Predict → Predict:** a **Stop** button appears while a webcam or video is

@@ -277,6 +277,7 @@ class TrainPage(Page):
         self.session.stopped.connect(self._stopped)
         self.session.finished.connect(self._finished)
         self.session.failed.connect(self._failed)
+        state.fine_tune_requested.connect(self.fine_tune_checkpoint)
         state.gpu_changed.connect(lambda _: self._sync())
         state.dataset_changed.connect(lambda _: self._sync())
         self._last_batch_log = 0.0
@@ -489,8 +490,11 @@ class TrainPage(Page):
 
     def fine_tune_finished(self) -> None:
         """Switch to fine-tune mode with the run that just finished."""
-        path = self._done_checkpoint
         self.done_banner.setVisible(False)
+        self.fine_tune_checkpoint(self._done_checkpoint)
+
+    def fine_tune_checkpoint(self, path: str) -> None:
+        """Switch to fine-tune mode with ``path`` as the model to fine-tune."""
         self.base_picker.refresh()
         if path:
             self.base_picker.set_path(path)

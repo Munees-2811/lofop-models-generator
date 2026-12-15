@@ -47,6 +47,8 @@ class AppState(QObject):
     theme_changed = Signal(str)
     #: A page asks the checkpoint pickers to select this file (e.g. "Validate").
     checkpoint_focused = Signal(str)
+    #: A page asks Train & Distill to fine-tune this checkpoint (e.g. on hard examples).
+    fine_tune_requested = Signal(str)
 
     def __init__(self, *, poll_ms: int = 2000, probe: Any = None) -> None:
         super().__init__()
@@ -86,6 +88,9 @@ class AppState(QObject):
 
     def focus_checkpoint(self, path: str | Path) -> None:
         self.checkpoint_focused.emit(str(path))
+
+    def request_fine_tune(self, path: str | Path) -> None:
+        self.fine_tune_requested.emit(str(path))
 
     def begin_run(self, run_dir: str | Path, epochs: int, *, resume: bool) -> None:
         """Start (or continue, on resume) the telemetry of a run."""

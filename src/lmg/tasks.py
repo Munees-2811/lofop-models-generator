@@ -243,17 +243,84 @@ def checkpoint_info(path: str | Path, *, progress: Progress | None = None) -> di
     }
 
 
+def evaluate_with_records(model: Any, dataset: Any, *, batch_size: int = 8,
+                          progress: Progress | None = None) -> tuple[Any, list]:
+    """COCO metrics plus every image's predictions, from one pass over ``dataset``.
+
+    Runs the loop of LOFOP's ``Detector.evaluate`` (same letterboxed loader,
+    the same lowered score threshold, the same ``evaluate_detections``), so the
+    metrics are identical, and keeps the predictions it otherwise discards:
+    mapped back to original image pixels, as :class:`lmg.analysis.ImageRecord`
+    with the sample's ground truth, for error analysis. Predictions under
+    :data:`lmg.analysis.SCORE_FLOOR` are not kept.
+    """
+    import numpy as np
+    import torch
+    from lofop.ops import letterbox_geometry
+    from lofop.training import DetectionTorchDataset, evaluate_detections, evaluation_threshold
+    from lofop.training.torch_data import detection_collate
+    from torch.utils.data import DataLoader
+
+    from lmg.analysis import SCORE_FLOOR, ImageRecord
+
+    size = int(model.image_size)
+    torch_data = DetectionTorchDataset(dataset, image_size=size)
+    loader = DataLoader(torch_data, batch_size=batch_size, collate_fn=detection_collate)
+    class_index = torch_data.class_index
+    dtype = getattr(model, "dtype", torch.float32)
+    predictions, targets, records = [], [], []
+    with torch.inference_mode(), evaluation_threshold(model.model):
+        for images, batch_targets in loader:
+            for result in model.model.predict(images.to(model.device, dtype=dtype)):
+                predictions.append({k: v.float().cpu() if v.is_floating_point() else v.cpu()
+                                    for k, v in result.items()})
+            targets.extend(batch_targets)
+            if progress is not None:
+                progress(f"evaluated {len(targets)}/{len(torch_data)} images")
+    for index, (sample, prediction) in enumerate(zip(dataset.samples, predictions,
+                                                      strict=True)):
+        scale, _, _, pad_left, pad_top = letterbox_geometry(int(sample.width),
+                                                            int(sample.height), size)
+        scores = prediction["scores"].numpy()
+        keep = scores >= SCORE_FLOOR
+        boxes = prediction["boxes"].numpy()[keep].astype(np.float64)
+        boxes[:, [0, 2]] = (boxes[:, [0, 2]] - pad_left) / scale
+        boxes[:, [1, 3]] = (boxes[:, [1, 3]] - pad_top) / scale
+        boxes[:, [0, 2]] = boxes[:, [0, 2]].clip(0, sample.width)
+        boxes[:, [1, 3]] = boxes[:, [1, 3]].clip(0, sample.height)
+        truth = [a for a in sample.annotations
+                 if a.bbox[2] > a.bbox[0] and a.bbox[3] > a.bbox[1]]
+        records.append(ImageRecord(
+            index=index, image=str(dataset.image_path(sample)), width=int(sample.width),
+            height=int(sample.height), gt_boxes=[a.bbox for a in truth],
+            gt_labels=[class_index[a.category_id] for a in truth], pred_boxes=boxes,
+            pred_scores=scores[keep], pred_labels=prediction["labels"].numpy()[keep]))
+    return evaluate_detections(predictions, targets), records
+
+
 def evaluate(path: str, data: Any, device: str, teacher: str | None, *,
              progress: Progress) -> dict[str, Any]:
-    """``model.evaluate()``, optionally with the teacher scored alongside."""
+    """``model.evaluate()``, optionally with the teacher scored alongside.
+
+    For LOFOP's own models the result also carries ``records``: each val
+    image's ground truth and predictions, for the Error Analysis panel.
+    Other models (no ``predict`` on the network) are evaluated as before,
+    with ``records`` ``None``.
+    """
     from lofop import LOFOP
 
     progress(f"loading {Path(path).name} on {device}")
     model = LOFOP(path, device=device)
     progress("evaluating on the val split")
-    metrics = model.evaluate(data)
+    records = None
+    if hasattr(getattr(model, "model", None), "predict") and hasattr(model, "image_size"):
+        metrics, records = evaluate_with_records(model, load_split(data, "val"),
+                                                 progress=progress)
+    else:
+        metrics = model.evaluate(data)
     names = list(model.class_names)
-    result: dict[str, Any] = {"metrics": metrics, "names": names, "rows": None}
+    result: dict[str, Any] = {"metrics": metrics, "names": names, "rows": None,
+                              "records": records}
     if teacher:
         from lmg.distill import TeacherGuide, comparison_rows, evaluate_teacher
 
