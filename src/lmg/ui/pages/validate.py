@@ -108,7 +108,13 @@ class FrameSource:
         self.index = (self.index + 1) if index is None else index
         return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
+    @property
+    def live(self) -> bool:
+        """A camera stream (as opposed to a file that can be scrubbed)."""
+        return self.kind == "webcam"
+
     def close(self) -> None:
+        """Release the capture handle (for a webcam: the camera itself)."""
         if self.capture is not None:
             self.capture.release()
             self.capture = None
@@ -178,6 +184,9 @@ class ValidatePage(Page):
         self.class_filter.addItem("All classes", None)
         self.class_filter.currentIndexChanged.connect(lambda _: self.infer())
         self.play_button = button("Play", "", self.toggle_play, checkable=True)
+        self.stop_button = button("Stop", "Danger", self.stop_source,
+                                  tip="Stop the stream and release the camera or file")
+        self.stop_button.setVisible(False)
         self.scrub = QSlider(Qt.Orientation.Horizontal)
         self.scrub.setRange(0, 0)
         self.scrub.sliderReleased.connect(lambda: self.seek(self.scrub.value()))
@@ -191,7 +200,8 @@ class ValidatePage(Page):
                                     field("Class", self.class_filter)))
         predict.body.addLayout(hbox(label("Confidence", "FieldLabel"), self.conf,
                                     self.conf_label))
-        predict.body.addLayout(hbox(self.play_button, self.scrub, self.position))
+        predict.body.addLayout(hbox(self.play_button, self.stop_button, self.scrub,
+                                    self.position))
         predict.body.addLayout(hbox(self.original, self.annotated))
         predict.body.addWidget(self.predict_note)
         self.body.addWidget(predict)
@@ -335,8 +345,10 @@ class ValidatePage(Page):
             self.source = FrameSource(kind, target)
         except Exception as error:  # noqa: BLE001 - shown to the user
             self.source = None
+            self.stop_button.setVisible(False)
             self.predict_note.setText(str(error))
             return
+        self.stop_button.setVisible(self.source.capture is not None)
         count = self.source.count
         self.scrub.blockSignals(True)
         self.scrub.setRange(0, max(count - 1, 0))
@@ -403,6 +415,31 @@ class ValidatePage(Page):
         self.play_button.setChecked(False)
         self.play_button.setText("Play")
 
+    def stop_source(self) -> None:
+        """Stop: end the inference loop, release the capture (the camera), reset the preview."""
+        self.stop_playback()
+        source, self.source = self.source, None
+        if source is not None:
+            source.close()
+        self.frame = None
+        self.original.clear_image("Original")
+        self.annotated.clear_image("Annotated")
+        self.scrub.blockSignals(True)
+        self.scrub.setRange(0, 0)
+        self.scrub.setValue(0)
+        self.scrub.setEnabled(False)
+        self.scrub.blockSignals(False)
+        self.position.setText("")
+        self.play_button.setEnabled(False)
+        self.stop_button.setVisible(False)
+        if source is not None:
+            self.predict_note.setText("camera released" if source.live else
+                                      f"{source.kind} closed")
+
+    def shutdown(self) -> None:
+        """The window is closing: release any camera or file still open."""
+        self.stop_source()
+
     def _tick(self) -> None:
         if self.source is None:
             self.stop_playback()
@@ -418,5 +455,10 @@ class ValidatePage(Page):
         self.show_frame(frame)
 
     def hideEvent(self, event) -> None:  # noqa: D401 - Qt override
-        self.stop_playback()
+        # switching to another page releases a camera (its light goes off) and pauses a
+        # file; minimising the window (a spontaneous hide) only pauses
+        if self.source is not None and self.source.live and not event.spontaneous():
+            self.stop_source()
+        else:
+            self.stop_playback()
         super().hideEvent(event)

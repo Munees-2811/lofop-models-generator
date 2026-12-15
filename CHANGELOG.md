@@ -25,6 +25,11 @@
 
 ### Fixed
 
+- **Validate & Predict → Predict:** a **Stop** button appears while a webcam or video is
+  open. It ends the live inference loop, releases the capture (`cv2.VideoCapture.release()`,
+  so the webcam is free and its light goes off) and resets the preview. **Pause** still
+  keeps the camera for a quick resume. Switching to another page now releases a webcam
+  (a video only pauses), and closing the window releases whatever is open.
 - **Live Dashboard → Benchmark:** the column headers were centred while the values were
   left-aligned, so every header looked shifted right of its column. Headers and cells are
   now both left-aligned with the same padding. **Measure** also reports **mAP@50** and
