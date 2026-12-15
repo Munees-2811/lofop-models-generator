@@ -235,7 +235,8 @@ class DatasetsPage(Page):
         self.issues = QListWidget()
         self.issues.setMaximumHeight(150)
         self.issues.setVisible(False)
-        self.distribution = BarChart("Boxes per class (train)", height=700)
+        # every class, as tall as it needs: the page scrolls through it
+        self.distribution = BarChart("Boxes per class (train)", height=None)
         self.distribution.setVisible(False)
         self.use_button = button("Use for training", "Accept", self.use_for_training)
         self.use_button.setEnabled(False)
@@ -427,7 +428,7 @@ class DatasetsPage(Page):
         self.verdict.style().polish(self.verdict)
         self.verdict.set(head, text)
         per_class = sorted(stats.per_category.items(), key=lambda kv: kv[1], reverse=True)
-        self.distribution.set_items([(name, float(count)) for name, count in per_class[:40]],
+        self.distribution.set_items([(name, float(count)) for name, count in per_class],
                                     scores=False)
         self.distribution.setVisible(bool(per_class))
         self.issues.setVisible(self.issues.count() > 0)

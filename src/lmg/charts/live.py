@@ -29,8 +29,31 @@ def _array(values: Sequence[float | None]) -> np.ndarray:
     return np.array([np.nan if v is None else float(v) for v in values], dtype=float)
 
 
-class LiveChart(pg.PlotWidget):
-    """Lines that grow as training reports; one per named series."""
+class PageScrollMixin:
+    """Let the mouse wheel scroll the page a chart sits on.
+
+    A pyqtgraph view takes every wheel event to zoom, so a page made mostly of
+    charts could not be scrolled with the wheel. Here the wheel scrolls the
+    page; charts that allow it zoom with Ctrl+wheel.
+    """
+
+    #: Ctrl+wheel zooms the chart (otherwise the wheel only ever scrolls).
+    wheel_zoom = False
+
+    def wheelEvent(self, event) -> None:  # noqa: N802 - Qt override
+        if self.wheel_zoom and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            super().wheelEvent(event)
+            return
+        event.ignore()  # Qt hands an ignored wheel event on to the parent widgets
+
+
+class LiveChart(PageScrollMixin, pg.PlotWidget):
+    """Lines that grow as training reports; one per named series.
+
+    The wheel scrolls the page; Ctrl+wheel zooms the chart.
+    """
+
+    wheel_zoom = True
 
     def __init__(self, title: str = "", y_label: str = "", x_label: str = "epoch",
                  height: int = 220, log_y: bool = False, percent: bool = False) -> None:
@@ -89,15 +112,26 @@ class LiveChart(pg.PlotWidget):
             curve.setData([], [])
 
 
-class BarChart(pg.PlotWidget):
-    """Horizontal bars, e.g. per-class AP@50."""
+class BarChart(PageScrollMixin, pg.PlotWidget):
+    """Horizontal bars, e.g. per-class AP@50.
 
-    def __init__(self, title: str = "", height: int = 260) -> None:
+    The chart is as tall as its bars need (:data:`ROW_HEIGHT` per bar, so
+    labels never overlap) up to ``height``; ``height=None`` never caps it, and
+    the page scrolls through a long chart instead.
+    """
+
+    #: Pixels per bar: room for one axis label in the 8 pt font.
+    ROW_HEIGHT = 22
+    #: Title and bottom axis.
+    FRAME_HEIGHT = 70
+
+    def __init__(self, title: str = "", height: int | None = 260) -> None:
         super().__init__()
         self.title = title
         self.max_height = height
         self.setFixedHeight(120)
         self.setMenuEnabled(False)
+        self.getPlotItem().getViewBox().setMouseEnabled(x=False, y=False)
         self.bars: pg.BarGraphItem | None = None
         self.getPlotItem().hideButtons()
         self.restyle()
@@ -141,8 +175,14 @@ class BarChart(pg.PlotWidget):
         item.addItem(self.bars)
         item.getAxis("left").setTicks([list(zip(ys, names, strict=True))])
         item.setXRange(0, 1 if scores else max(max(values), 1.0), padding=0.02)
-        self.setFixedHeight(int(min(self.max_height, 70 + 24 * len(items))))
+        self.setFixedHeight(self.height_for(len(items)))
         item.setYRange(-0.6, len(items) - 0.4, padding=0)
+
+
+    def height_for(self, count: int) -> int:
+        """The chart height for ``count`` bars."""
+        wanted = self.FRAME_HEIGHT + self.ROW_HEIGHT * count
+        return int(wanted if self.max_height is None else min(self.max_height, wanted))
 
 
 class _HeatDelegate(QStyledItemDelegate):

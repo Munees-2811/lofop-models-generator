@@ -25,6 +25,12 @@
 
 ### Fixed
 
+- **Mouse wheel on the Datasets and Live Dashboard pages.** The charts took every wheel
+  event to zoom, so with the pointer over a chart (most of the Live Dashboard) the page
+  could not be scrolled. The wheel now always scrolls the page; Ctrl+wheel still zooms
+  the live charts. **Boxes per class (train)** lists every class (it stopped at 40) and
+  grows 22 px per class, so the 80 COCO class labels no longer overlap or clip; the page
+  scrolls through it.
 - **Train & Distill:** when **Start training** is disabled, a line under the buttons (and
   the button's tooltip) now says why: no CUDA GPU, a run in progress, no dataset ("Load
   or select a dataset in the Datasets tab to start training") or no checkpoint chosen to
