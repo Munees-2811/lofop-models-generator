@@ -25,6 +25,13 @@
 
 ### Fixed
 
+- **Train & Distill:** when **Start training** is disabled, a line under the buttons (and
+  the button's tooltip) now says why: no CUDA GPU, a run in progress, no dataset ("Load
+  or select a dataset in the Datasets tab to start training") or no checkpoint chosen to
+  fine-tune. **Resume** is unaffected. The **Run name** is filled in as
+  `<variant>-DD-MM-YYYY` (`n-15-12-2026`; a fine-tune is `<run>-ft-DD-MM-YYYY`), follows
+  the variant until you type your own name, and gets `-2`, `-3`, ... when that run
+  folder already exists. Clearing the field brings the automatic name back.
 - Teacher distillation was slow and kept the CPU at 100%. Each training batch was sent
   to the teacher one image at a time: copied off the GPU, converted to a picture,
   preprocessed on the CPU and run alone. RT-DETR teachers now run once per batch,

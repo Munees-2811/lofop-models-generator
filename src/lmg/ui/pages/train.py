@@ -7,6 +7,7 @@ chosen dataset, optionally with the backbone frozen.
 
 from __future__ import annotations
 
+import datetime
 import time
 from pathlib import Path
 
@@ -48,6 +49,31 @@ FINE_TUNE_LR, FINE_TUNE_EPOCHS = 0.001, "30"
 
 #: rfdetr variants the teacher menu never offers (not Apache-2.0).
 BLOCKED_TEACHERS = ("rfdetr-atto", "rfdetr-femto", "rfdetr-pico", "rfdetr-xl", "rfdetr-2xl")
+
+
+#: The reason shown beside Start training when no dataset is chosen.
+NO_DATASET_HINT = "Load or select a dataset in the Datasets tab to start training."
+
+
+def run_label(variant: str) -> str:
+    """The variant as run names spell it: ``lofop-n`` -> ``n``, ``lf-detr-n`` unchanged."""
+    return variant[len("lofop-"):] if variant.startswith("lofop-") else variant
+
+
+def default_run_name(variant: str, runs_root: Path, *, fine_tune_of: str = "",
+                     today: datetime.date | None = None) -> str:
+    """``<variant>-DD-MM-YYYY`` (``n-15-12-2026``), numbered if that run exists.
+
+    A fine-tune of run ``fine_tune_of`` is ``<that run>-ft-DD-MM-YYYY``. When
+    the folder is taken the name gets ``-2``, ``-3``, ... so a new run never
+    lands in an old one.
+    """
+    day = (today or datetime.date.today()).strftime("%d-%m-%Y")
+    base = f"{fine_tune_of}-ft-{day}" if fine_tune_of else f"{run_label(variant)}-{day}"
+    name, number = base, 2
+    while (Path(runs_root) / name).exists():
+        name, number = f"{base}-{number}", number + 1
+    return name
 
 
 def _spin(low: int, high: int, value: int, step: int = 1) -> QSpinBox:
@@ -201,8 +227,12 @@ class TrainPage(Page):
         # run
         run = Card("Run", right=self._status_pill())
         self.run_name = QLineEdit()
-        self.run_name.setPlaceholderText("run name (default: variant-date-time)")
+        self.run_name.setPlaceholderText("run name (default: variant-DD-MM-YYYY)")
+        self.run_name.setToolTip("Filled in as <variant>-DD-MM-YYYY and kept in step with the "
+                                 "variant until you type your own name; clear it to go back")
         self.run_name.setMinimumWidth(320)
+        self._auto_name = ""  # the name last filled in automatically
+        self.run_name.editingFinished.connect(self._fill_run_name)
         self.resume_combo = QComboBox()
         self.resume_combo.setMinimumWidth(260)
         self.start_button = button("Start training", "Primary", self.start)
@@ -215,11 +245,14 @@ class TrainPage(Page):
         self.progress.setRange(0, 1000)
         self.progress.setTextVisible(False)
         self.progress_label = label("", "Note")
+        self.start_hint = label("", "Note", wrap=True)
+        self.start_hint.setObjectName("StartHint")
         self.log = LogView(160)
         run.body.addLayout(hbox(field("Run name", self.run_name), None,
                                 field("Resume a paused run", self.resume_combo)))
         run.body.addLayout(hbox(self.start_button, self.pause_button, self.stop_button, None,
                                 self.resume_button))
+        run.body.addWidget(self.start_hint)
         run.body.addLayout(hbox(self.progress, self.progress_label))
         self.done_banner = Banner("ok", "Training finished")
         self.fine_tune_button = button("Fine-tune this model", "Primary",
@@ -289,9 +322,11 @@ class TrainPage(Page):
         ready = status.cuda and choice is not None and not running and base_ok
         self.start_button.setEnabled(ready)
         self.start_button.setText("Start fine-tuning" if fine_tune else "Start training")
-        self.start_button.setToolTip(
-            "Disabled: no CUDA GPU" if not status.cuda
-            else "Choose a trained checkpoint to fine-tune" if not base_ok else "")
+        reason = self.start_blocker()
+        self.start_button.setToolTip(reason)
+        self.start_hint.setText(reason)
+        self.start_hint.setVisible(bool(reason))
+        self._fill_run_name()
         self.student.setEnabled(not fine_tune)
         self.mode.setEnabled(not running)
         self.freeze.setEnabled(not running)
@@ -301,6 +336,48 @@ class TrainPage(Page):
                                       and self.resume_combo.count() > 0)
         self.pause_button.setEnabled(running)
         self.stop_button.setEnabled(running)
+
+    def start_blocker(self) -> str:
+        """Why Start is disabled, in words the user can act on ("" when it is enabled)."""
+        if not self.state.gpu.cuda:
+            return ("Training needs an NVIDIA GPU with CUDA; see the banner above. Resume is "
+                    "disabled for the same reason.")
+        if self.session.running:
+            return "A run is in progress: pause it before starting another."
+        if self.state.dataset is None:
+            return NO_DATASET_HINT
+        if self.fine_tuning and (self._base is None or self._base_error):
+            if self._base_job is not None:
+                return "Reading the trained checkpoint…"
+            return ("Choose a trained checkpoint (best.pt or last.pt) to fine-tune"
+                    + (f": {self._base_error}" if self._base_error else "."))
+        return ""
+
+    # -- run name ---------------------------------------------------------------------
+
+    def suggested_run_name(self) -> str:
+        base = self._base if self.fine_tuning else None
+        variant = base["variant"] if base else (self.student.currentData() or "")
+        parent = Path(base["path"]).parent.name if base else ""
+        return default_run_name(variant, self.state.runs_root, fine_tune_of=parent)
+
+    @property
+    def run_name_customized(self) -> bool:
+        """Whether the user typed their own run name (an empty field is not)."""
+        text = self.run_name.text().strip()
+        return bool(text) and text != self._auto_name
+
+    def _fill_run_name(self) -> None:
+        """Keep the automatic name current (variant, mode, date, existing runs).
+
+        A name the user typed is left alone; clearing the field hands it back.
+        """
+        if not hasattr(self, "run_name") or self.run_name_customized:
+            return
+        name = self.suggested_run_name()
+        self._auto_name = name
+        if name != self.run_name.text():
+            self.run_name.setText(name)
 
     # -- fine-tuning ------------------------------------------------------------------
 
@@ -435,6 +512,7 @@ class TrainPage(Page):
             self.epochs.setValue(int(option))
 
     def _student_changed(self, *_: object) -> None:
+        self._fill_run_name()
         name = self.student.currentData()
         try:
             item = catalog.student(name)
@@ -466,10 +544,8 @@ class TrainPage(Page):
             base = self._base
         name = base["variant"] if base else self.student.currentData()
         item = catalog.student(name)
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        default = (f"{Path(base['path']).parent.name}-ft-{stamp}" if base
-                   else f"{name}-{stamp}")
-        run_name = self.run_name.text().strip() or default
+        self._fill_run_name()  # the date may have changed since it was filled in
+        run_name = self.run_name.text().strip() or self.suggested_run_name()
         choice = self.state.dataset
         teacher = self.teacher.currentData() if self.use_teacher.isChecked() else None
         if teacher is not None and not catalog.teacher_allowed(teacher)[0]:
