@@ -54,6 +54,18 @@ def test_benchmark_records_its_timing_protocol(tiny_checkpoint):
     assert "batch 1" in text and "64 px" in text and "median of 10 runs" in text
 
 
+def test_benchmark_times_a_checkpoint_at_its_own_input_size(tiny_checkpoint):
+    """A model trained at 64 px is timed at 64 px, not at a fixed 640."""
+    from lofop import LOFOP
+
+    from lmg.tasks import benchmark
+
+    assert LOFOP(str(tiny_checkpoint), device="cpu").image_size == 64
+    result = benchmark(str(tiny_checkpoint), progress=print)
+    assert result["protocol"]["image_size"] == 64
+    assert benchmark(str(tiny_checkpoint), 96, progress=print)["protocol"]["image_size"] == 96
+
+
 def test_recorded_protocol_matches_lofops_timer():
     """If LOFOP changes how it times a model, the recorded protocol must change too."""
     import inspect
@@ -113,3 +125,4 @@ def test_measure_fills_map_from_the_selected_dataset(qtbot, tiny_checkpoint, sha
     assert page.table.item(0, 1).text() != "N/A"
     float(page.table.item(0, 1).text())
     assert "shapes val split" in page.bench_note.text()
+    assert "64 px" in page.bench_note.text()  # the checkpoint's size, not 640

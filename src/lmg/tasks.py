@@ -342,9 +342,13 @@ TIMING_PROTOCOL = {
 }
 
 
-def benchmark(path: str, image_size: int, *, progress: Progress, data: Any = None,
+def benchmark(path: str, image_size: int | None = None, *, progress: Progress, data: Any = None,
               class_names: list[str] | None = None, device: str = "cpu") -> dict[str, Any]:
     """Parameters, FLOPs, speed, size and accuracy of a checkpoint.
+
+    ``image_size`` ``None`` (the Dashboard's choice) times the model at its own
+    input size, the size it was trained and is evaluated at; 640 when the
+    checkpoint does not say.
 
     Speed and size come from ``benchmark_model``. With ``data`` (a dataset
     with a val split) the model is also evaluated on ``device`` and the result
@@ -357,7 +361,9 @@ def benchmark(path: str, image_size: int, *, progress: Progress, data: Any = Non
 
     progress(f"loading {path}")
     model = LOFOP(path, device="cpu")
-    progress("counting FLOPs and timing (CUDA when present)")
+    if not image_size:
+        image_size = int(getattr(model, "image_size", None) or 640)
+    progress(f"counting FLOPs and timing at {image_size} px (CUDA when present)")
     report = benchmark_model(model.model, getattr(model, "name", path), image_size=image_size)
     import torch
 

@@ -186,9 +186,7 @@ class DashboardPage(Page):
             self.bench_note.setText("Training is using the GPU; measure after it pauses or "
                                     "finishes so the timings are fair.")
             return
-        size = 640
-        if self.state.session.config is not None:
-            size = self.state.session.config.image_size
+        size = None  # the checkpoint's own input size (tasks.benchmark)
         choice = self.state.dataset
         data = choice.data if choice is not None and choice.has_val else None
         self._bench_dataset = choice.label if data is not None else ""
