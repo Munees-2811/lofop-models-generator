@@ -74,7 +74,9 @@ def test_int8_uses_the_task_level_gate(tiny_checkpoint, shapes_coco, tmp_path):
     quant = pytest.importorskip("onnxruntime.quantization")
     fp32 = _onnx(tiny_checkpoint, tmp_path / "m.onnx")
     int8 = tmp_path / "m-int8.onnx"
-    quant.quantize_dynamic(str(fp32), str(int8), weight_type=quant.QuantType.QInt8)
+    # Unsigned weights: older ONNX Runtime CPU builds (1.23) have no ConvInteger kernel
+    # for signed ones, and the gate, not the quantization scheme, is under test.
+    quant.quantize_dynamic(str(fp32), str(int8), weight_type=quant.QuantType.QUInt8)
     lenient = parity.check(tiny_checkpoint, int8, fmt="onnx", precision="int8",
                            data=shapes_coco,
                            config=parity.ParityConfig(min_match_rate=0.0, max_map_drop=1.0,
