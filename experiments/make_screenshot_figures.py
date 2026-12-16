@@ -3,7 +3,7 @@
 Fig. 1: four workspaces of LOFOP Models Generator, one panel each.
 Fig. 2: the Validate & Predict playground on a real COCO val2017 photograph.
 
-Usage: python make_screenshot_figures.py SHOT_DIR
+Usage: python make_screenshot_figures.py SHOT_DIR [OUT_DIR]
 SHOT_DIR holds datasets.png, train2.png, dashboard.png, export_log.png and predict.png,
 captured from the running application at 2x scale (2960 x 1880 px).
 """
@@ -40,8 +40,8 @@ def grid(panels: list[Image.Image], cols: int, gap: int = 40) -> Image.Image:
     return out
 
 
-def main(shots: Path) -> None:
-    OUT.mkdir(exist_ok=True)
+def main(shots: Path, out: Path = OUT) -> None:
+    out.mkdir(parents=True, exist_ok=True)
     x0, x1 = 440, 2960  # content area, without the side menu
     top = grid([
         panel(shots / "datasets.png", (x0, 110, x1, 1150), "(a) Datasets"),
@@ -55,12 +55,12 @@ def main(shots: Path) -> None:
                      "white")
     fig1.paste(top, (0, 0))
     fig1.paste(bottom, (0, top.height + 40))
-    fig1.save(OUT / "fig1_studio_workspaces_5p.png", dpi=(300, 300))
+    fig1.save(out / "fig1_studio_workspaces.png", dpi=(300, 300))
     fig2 = panel(shots / "predict.png", (x0 + 30, 760, x1 - 20, 1850), "")
     fig2 = fig2.crop((0, 56, fig2.width, fig2.height))
-    fig2.save(OUT / "fig2_studio_screenshot_5p.png", dpi=(300, 300))
+    fig2.save(out / "fig2_studio_screenshot.png", dpi=(300, 300))
     print(fig1.size, fig2.size)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), Path(sys.argv[2]) if len(sys.argv) > 2 else OUT)
