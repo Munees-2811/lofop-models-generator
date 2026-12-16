@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Export parity gate** (`lmg.parity`). Every export now runs the written file and the
+  unfused checkpoint on up to 16 images of the chosen dataset (random images when none
+  is chosen) and saves `<file>.parity.json`. FP32 and FP16 exports pass a numeric gate:
+  the largest scaled output difference is within 1e-3 (FP16: 1e-2), and every detection
+  in either output has a same-class match at IoU ≥ 0.9 in the other, so extra detections
+  are flagged as well as missing ones. INT8 models use a task gate: a two-way match rate
+  of at least 0.9 and an mAP@50:95 drop of at most 0.01. All limits are configurable in
+  `ParityConfig`. A failed gate fails the export. TensorRT engines are reported as
+  skipped, not passed.
+- **Teacher weight sources.** The teacher list shows each teacher's licence and the
+  source of its weights (`rtdetr-l` loads `PekingU/rtdetr_r50vd`, the Apache-2.0
+  original), and every run records both in `session.json`. The page states what the
+  licence filter does not cover: data provenance and the status of distilled weights.
+- **Benchmark protocol.** Every benchmark records how it was timed (batch 1, 3 warm-up
+  runs, median of 10, random input, network forward only, FP32, image size, CPU threads,
+  CUDA device). The INT8 size is marked "(est.)": it is one byte per parameter, not a
+  measured file.
+- **Tests workflow** (`.github/workflows/tests.yml`): ruff, `--self-test`, pytest and the
+  scripting example on Python 3.10 and 3.12 with CPU PyTorch on every push.
+- `examples/scripting_api.py`, `docs/INSTALL.md`, `CONTRIBUTING.md`, `CITATION.cff`, and
+  README sections on the quick start, scripting API, licence policy, export limits and
+  citing.
+
+### Changed
+
+- **One run-name convention** (`lmg.naming`): `<variant>-DD-MM-YYYY` with the `lofop-`
+  prefix dropped, `-2`, `-3` … on the same day, and `<run>-ft-DD-MM-YYYY` for fine-tunes.
+  A typed name must follow it, and starting a run whose folder exists is refused.
+- **TorchScript is marked deprecated** in the export list and notes, as it is in PyTorch.
+- **Minimum versions:** `lofop>=1.3.2` (1.3.1 lacks what the parity gate needs) and
+  `PySide6>=6.8` (needed by the scrolling tests), both found by installing the declared
+  minimums. The package licence is an SPDX expression.
+
+### Fixed
+
+- Each LOFOP log line from a worker process appeared twice in the job log (export and
+  every other job). Worker processes now forward the `lofop` logger once.
+
 ## 0.3.0 - 2026-12-16
 
 ### Added

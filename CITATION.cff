@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "LOFOP Models Generator"
+type: software
+authors:
+  - family-names: "Sasikumar"
+    given-names: "Durgamani"
+version: "0.3.0"
+date-released: "2026-12-16"
+license: Apache-2.0
+repository-code: "https://github.com/tedo001/lofop-models-generator"
+url: "https://github.com/tedo001/lofop-models-generator"
+abstract: >-
+  A desktop studio for building LOFOP object-detection models: dataset download and
+  checks, CUDA training with optional Apache-2.0 teacher distillation, live telemetry,
+  validation with error analysis, and export to ONNX, OpenVINO, LiteRT, TensorRT and
+  TorchScript behind a parity gate.
+keywords:
+  - object detection
+  - computer vision
+  - knowledge distillation
+  - model export
+  - PySide6
