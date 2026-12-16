@@ -125,6 +125,23 @@ class LogView(QPlainTextEdit):
         self.appendPlainText(message)
 
 
+def display_line_width(image_size: tuple[int, int], view_size: tuple[int, int],
+                       pixels: float = 3.0) -> int:
+    """Box outline width, in image pixels, that shows ``pixels`` wide on screen.
+
+    The playground draws on the full-resolution frame and then shrinks it to
+    fit its view, so a width chosen for the image alone thins to a hairline
+    once a large photo is scaled down. ``image_size`` and ``view_size`` are
+    ``(width, height)``; the result is never below 2.
+    """
+    import math
+
+    iw, ih = image_size
+    vw, vh = max(1, view_size[0]), max(1, view_size[1])
+    scale = max(iw / vw, ih / vh, 1.0)  # image pixels per screen pixel
+    return max(2, math.ceil(pixels * scale))
+
+
 class ImageView(QLabel):
     """Shows a pixmap scaled to fit, keeping its aspect ratio."""
 

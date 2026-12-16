@@ -186,3 +186,15 @@ def test_export_page_options(qtbot):
     assert "deprecated" in page.format.itemText(index).lower()
     page.format.setCurrentIndex(index)
     assert "deprecated in PyTorch" in page.format_note.text()
+
+
+def test_box_outlines_stay_visible_when_a_photo_is_scaled_down():
+    from lmg.ui.pages.common import display_line_width
+
+    # A 640 px photo shown 320 px wide: 2 image pixels per screen pixel, 3 on screen.
+    assert display_line_width((640, 480), (320, 400)) == 6
+    # A 4000 px photo in a 500 px view keeps a 3 px outline on screen.
+    assert display_line_width((4000, 3000), (500, 500)) == 24
+    # Small images shown at full size still get at least 2 px.
+    assert display_line_width((64, 64), (400, 400)) == 3
+    assert display_line_width((64, 64), (400, 400), pixels=1) == 2

@@ -40,6 +40,7 @@ from lmg.ui.pages.common import (
     VIDEO_SUFFIXES,
     CheckpointPicker,
     ImageView,
+    display_line_width,
 )
 from lmg.ui.pages.error_analysis import ErrorAnalysisPanel
 from lmg.workers.process import ProcessJob
@@ -409,7 +410,10 @@ class ValidatePage(Page):
         try:
             result = self.model.predict(self.frame, conf=self.conf.value() / 100,
                                         classes=classes)[0]
-            drawn = np.asarray(result.plot())
+            height, width = self.frame.shape[:2]
+            view = (self.annotated.width() - 4, self.annotated.height() - 4)
+            drawn = np.asarray(result.plot(
+                line_width=display_line_width((width, height), view)))
         except Exception as error:  # noqa: BLE001 - shown to the user
             self.predict_note.setText(f"prediction failed: {error}")
             return
