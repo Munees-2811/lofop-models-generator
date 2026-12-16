@@ -76,9 +76,9 @@ dist\
     _internal\...
   self-test.json                                         the self-test report
   installer\
-    LOFOP-Models-Generator-v0.3.0-win64-setup.exe        the installer
-    LOFOP-Models-Generator-v0.3.0-win64-setup.exe.sha256 its checksum
-    LOFOP-Models-Generator-v0.3.0-win64-setup-1.bin      installer data (only if split)
+    LOFOP-Models-Generator-v0.4.0-win64-setup.exe        the installer
+    LOFOP-Models-Generator-v0.4.0-win64-setup.exe.sha256 its checksum
+    LOFOP-Models-Generator-v0.4.0-win64-setup-1.bin      installer data (only if split)
     SHA256SUMS.txt                                       every checksum
 ```
 
@@ -90,8 +90,8 @@ folder. The installer looks for its `.bin` files next to itself.
 To check a download, compare its hash with the `.sha256` file:
 
 ```powershell
-(Get-FileHash .\LOFOP-Models-Generator-v0.3.0-win64-setup.exe -Algorithm SHA256).Hash.ToLower()
-Get-Content .\LOFOP-Models-Generator-v0.3.0-win64-setup.exe.sha256
+(Get-FileHash .\LOFOP-Models-Generator-v0.4.0-win64-setup.exe -Algorithm SHA256).Hash.ToLower()
+Get-Content .\LOFOP-Models-Generator-v0.4.0-win64-setup.exe.sha256
 ```
 
 ## Installing and using it

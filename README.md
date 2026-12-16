@@ -280,7 +280,7 @@ details (GitHub shows a *Cite this repository* button for it).
 @software{lofop_models_generator,
   author  = {Sasikumar, Durgamani},
   title   = {{LOFOP Models Generator}},
-  version = {0.3.0},
+  version = {0.4.0},
   year    = {2026},
   url     = {https://github.com/tedo001/lofop-models-generator}
 }

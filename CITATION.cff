@@ -5,7 +5,7 @@ type: software
 authors:
   - family-names: "Sasikumar"
     given-names: "Durgamani"
-version: "0.3.0"
+version: "0.4.0"
 date-released: "2026-12-16"
 license: Apache-2.0
 repository-code: "https://github.com/tedo001/lofop-models-generator"

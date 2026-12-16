@@ -42,6 +42,7 @@ STAGES: dict[str, tuple[list[str], list[str], dict[str, str]]] = {
     "e5_nms": (["e5_nms.py"], ["e5_nms.json"], {}),
     "e1_coco_zoo": (["e1_coco_zoo.py"], ["e1_coco_zoo.json"], {}),
     "e1b_latency": (["e1b_latency.py"], [], {}),
+    "quality": (["quality.py"], ["quality.json"], {}),
 }
 ORDER = [*STAGES, "summary"]
 
