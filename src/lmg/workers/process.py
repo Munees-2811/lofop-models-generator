@@ -12,7 +12,6 @@ on Windows, and the one that is safe with CUDA). Frozen builds must call
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import multiprocessing as mp
 import os
@@ -25,17 +24,9 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from lmg.data import LogForward
+
 _CONTEXT = mp.get_context("spawn")
-
-
-class _QueueLog(logging.Handler):
-    def __init__(self, report: Callable[[Any], None]) -> None:
-        super().__init__(logging.INFO)
-        self.report = report
-
-    def emit(self, record: logging.LogRecord) -> None:
-        with contextlib.suppress(Exception):  # logging must never raise
-            self.report(record.getMessage())
 
 
 def _child(channel: Any, fn: Callable, args: tuple, kwargs: dict) -> None:
@@ -48,7 +39,9 @@ def _child(channel: Any, fn: Callable, args: tuple, kwargs: dict) -> None:
         channel.put(("progress", message))
 
     lofop_log = logging.getLogger("lofop")
-    lofop_log.addHandler(_QueueLog(report))
+    # The one forwarder for LOFOP's log in this process; tasks that wrap their
+    # work in lmg.data.Forwarding("lofop") reuse it instead of adding another.
+    lofop_log.addHandler(LogForward(report))
     lofop_log.setLevel(logging.INFO)
     try:
         channel.put(("done", fn(*args, progress=report, **kwargs)))

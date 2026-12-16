@@ -31,3 +31,15 @@ def fake_download(name, *, progress):
 
 def die(*, progress):
     os._exit(3)
+
+
+def log_through_lofop(*, progress):
+    """Like an export: LOFOP logs inside ``Forwarding("lofop")`` in the worker."""
+    import logging
+
+    from lmg.data import Forwarding
+
+    with Forwarding("lofop", progress):
+        logging.getLogger("lofop.deploy").info("Exported ONNX model to x.onnx")
+        logging.getLogger("lofop").info("ONNX verification passed (max diff 1.00e-05)")
+    return "ok"

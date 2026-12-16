@@ -82,13 +82,20 @@ class Forwarding:
         self.logger = logging.getLogger(logger)
         self.handler = LogForward(progress)
         self._level = self.logger.level
+        self._added = False
 
     def __enter__(self) -> Forwarding:
-        self.logger.addHandler(self.handler)
+        # A worker process already forwards this logger (lmg.workers.process):
+        # a second handler would deliver every record twice.
+        if not any(isinstance(h, LogForward) for h in self.logger.handlers):
+            self.logger.addHandler(self.handler)
+            self._added = True
         if self.logger.getEffectiveLevel() > logging.INFO:
             self.logger.setLevel(logging.INFO)
         return self
 
     def __exit__(self, *exc: object) -> None:
-        self.logger.removeHandler(self.handler)
+        if self._added:
+            self.logger.removeHandler(self.handler)
+            self._added = False
         self.logger.setLevel(self._level)

@@ -22,6 +22,30 @@ def test_result_and_progress(qtbot):
     assert "working" in seen and {"step": 1} in seen
 
 
+def test_worker_log_records_arrive_once(qtbot):
+    """An export's LOFOP log lines reach the app once, not once per handler."""
+    job = ProcessJob(jobs_helpers.log_through_lofop)
+    seen = []
+    job.progress.connect(seen.append)
+    run(qtbot, job)
+    assert seen.count("Exported ONNX model to x.onnx") == 1
+    assert seen.count("ONNX verification passed (max diff 1.00e-05)") == 1
+
+
+def test_forwarding_alone_still_forwards_and_cleans_up():
+    """Outside a worker, Forwarding attaches its handler and removes it again."""
+    import logging
+
+    from lmg.data import Forwarding, LogForward
+
+    seen = []
+    log = logging.getLogger("lofop")
+    with Forwarding("lofop", seen.append):
+        logging.getLogger("lofop.deploy").info("hello")
+    assert seen == ["hello"]
+    assert not any(isinstance(h, LogForward) for h in log.handlers)
+
+
 def test_failure_carries_the_message_and_traceback(qtbot):
     errors = []
     job = ProcessJob(jobs_helpers.boom)
