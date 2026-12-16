@@ -1,0 +1,72 @@
+name: Tests
+
+# Headless test suite on every push and pull request: the CPU build of PyTorch,
+# Qt's offscreen platform, ruff, the pytest suite and the scripting-API example
+# that the README and the paper quote. Training itself needs CUDA and is not run
+# here; every test that needs a GPU fakes or skips it.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: System libraries for Qt offscreen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+
+      - name: Install (CPU PyTorch, then the studio with its dev tools)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install ".[dev]"
+          python -m pip freeze > pip-freeze.txt
+
+      - name: Ruff
+        run: ruff check .
+
+      - name: Self-test
+        run: lofop-models-generator --self-test self-test.json && cat self-test.json
+
+      - name: Pytest
+        run: python -m pytest -p no:cacheprovider -o addopts="" -q -rs
+
+      - name: Scripting-API example
+        run: python examples/scripting_api.py example-output
+
+      - name: Keep the environment record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: environment-py${{ matrix.python-version }}
+          path: |
+            pip-freeze.txt
+            self-test.json
+          if-no-files-found: ignore
