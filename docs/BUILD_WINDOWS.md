@@ -142,7 +142,7 @@ pip install . "pyinstaller>=6.10"
 python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"
 pyinstaller --noconfirm --clean packaging\lofop_models_generator.spec
 dist\LOFOP-Models-Generator\LOFOP-Models-Generator.exe --self-test dist\self-test.json
-"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=0.3.0 packaging\lofop_setup.iss
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=0.4.0 packaging\lofop_setup.iss
 ```
 
 `torch.version.cuda` must print a version such as `12.4`, not `None`.
@@ -168,8 +168,8 @@ title, the executable's version resource and the installer all read it. To relea
 
 1. change `__version__` and add a section to `CHANGELOG.md` and
    `docs/release-notes/v<version>.md`;
-2. commit, then tag and push: `git tag -a v0.3.0 -m "v0.3.0"` and
-   `git push origin main v0.3.0`.
+2. commit, then tag and push: `git tag -a v0.4.0 -m "v0.4.0"` and
+   `git push origin main v0.4.0`.
 
 The tag runs `.github/workflows/release-windows.yml` on a Windows runner. It refuses a tag
 that does not match `__version__`, runs `build_windows.ps1`, and publishes the installer
