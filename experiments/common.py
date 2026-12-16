@@ -10,7 +10,8 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RESULTS = HERE / "results"
+#: Result files; override with SX_RESULTS (``reproduce.py --quick`` writes elsewhere).
+RESULTS = Path(os.environ.get("SX_RESULTS", HERE / "results"))
 #: Datasets, checkpoints and exports; override with SX_WORK.
 WORK = Path(os.environ.get("SX_WORK", HERE / "work"))
 

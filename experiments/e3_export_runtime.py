@@ -5,6 +5,11 @@ INT8 here is ONNX Runtime static (QDQ) quantisation calibrated with the
 studio's own ``calibration_inputs``; the studio itself produces INT8 only as a
 TensorRT engine, which needs CUDA. Accuracy of every artefact is measured the
 same way: ``predict`` on the 200 test images and pycocotools.
+
+Every artefact also goes through the studio's parity gate (``lmg.parity``) on
+16 images of the val split (``pool``), timed separately from the export: the
+numeric gate for FP32 and FP16, the task gate for INT8. A failed gate is
+recorded, not hidden.
 """
 
 from __future__ import annotations
@@ -149,6 +154,17 @@ def stage_times(ckpt: str) -> dict:
     return times
 
 
+def gate(ckpt: str, written, fmt: str, precision: str) -> dict:
+    """The studio's parity gate on one artefact; the report as JSON plus its run time."""
+    from lmg import parity
+
+    start = time.perf_counter()
+    report = parity.check(ckpt, written, fmt=fmt, precision=precision, data=SPEC,
+                          config=parity.ParityConfig(images=16))
+    return {**report.to_json(), "seconds": time.perf_counter() - start,
+            "summary": report.summary()}
+
+
 def main() -> None:
     from lofop import LOFOP
 
@@ -171,9 +187,10 @@ def main() -> None:
             try:
                 written = export_model(ckpt, fmt=fmt, out=target, fuse=True, half=False,
                                        int8=False, dynamic=False, device="cpu", data=SPEC,
-                                       progress=lambda m: None)
+                                       progress=lambda m: None, parity=False)
                 row["exports"][fmt] = {"seconds": time.perf_counter() - start,
                                        "mb": size_of(written) / 1e6, "path": str(written)}
+                row["exports"][fmt]["parity"] = gate(ckpt, written, fmt, "fp32")
             except Exception as error:  # noqa: BLE001 - recorded, reported as not measured
                 row["exports"][fmt] = {"error": repr(error)[:300]}
             print(label, fmt, row["exports"][fmt], flush=True)
@@ -182,16 +199,19 @@ def main() -> None:
         try:
             written = export_model(ckpt, fmt="openvino", out=OUT / stem / "fp16" / f"{stem}.xml",
                                    fuse=True, half=True, int8=False, dynamic=False,
-                                   device="cpu", data=SPEC, progress=lambda m: None)
+                                   device="cpu", data=SPEC, progress=lambda m: None,
+                                   parity=False)
             row["exports"]["openvino_fp16"] = {"seconds": time.perf_counter() - start,
-                                               "mb": size_of(written) / 1e6}
+                                               "mb": size_of(written) / 1e6,
+                                               "parity": gate(ckpt, written, "openvino", "fp16")}
         except Exception as error:  # noqa: BLE001
             row["exports"]["openvino_fp16"] = {"error": repr(error)[:300]}
         onnx_path = Path(row["exports"]["onnx"]["path"])
         start = time.perf_counter()
         int8 = quantize(onnx_path, OUT / stem / f"{stem}-int8.onnx")
         row["exports"]["onnx_int8"] = {"seconds": time.perf_counter() - start,
-                                       "mb": int8.stat().st_size / 1e6, "path": str(int8)}
+                                       "mb": int8.stat().st_size / 1e6, "path": str(int8),
+                                       "parity": gate(ckpt, int8, "onnx", "int8")}
         # Accuracy of each artefact, measured identically.
         torch_model = LOFOP(ckpt, device="cpu")
         row["accuracy"] = {

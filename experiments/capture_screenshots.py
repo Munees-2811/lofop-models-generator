@@ -7,13 +7,14 @@ saves full-window PNGs (2960 x 1880 px)::
         python capture_screenshots.py SHOT_DIR [datasets train dashboard export predict]
 
 Needs ``work/coco/val500`` (``prepare_coco_val500.py``) and, for the dashboard
-and export steps, the E2 student checkpoint
-``work/e2_runs/student-lofop-n-s0/best.pt`` (``e2_studio_workflow.py``).
+and export steps,
+the E2 seed-0 student named in ``results/e2/student_seed0.json`` (``e2_studio_workflow.py``).
 Then ``python make_screenshot_figures.py SHOT_DIR`` builds Fig. 1 and Fig. 2.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -23,7 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "tests"))
-from common import WORK  # noqa: E402
+from common import RESULTS, WORK  # noqa: E402
 
 STEPS = ("datasets", "train", "dashboard", "export", "predict")
 PHOTO = "000000017029.jpg"  # COCO val2017, Flickr, CC BY 2.0
@@ -49,7 +50,7 @@ def main(out: Path, steps: list[str]) -> None:
     coco = WORK / "coco"
     data = {"format": "coco", "train_source": str(coco / "val500.json"),
             "val_source": str(coco / "val500.json"), "image_root": str(coco / "val500")}
-    ckpt = str(WORK / "e2_runs" / "student-lofop-n-s0" / "best.pt")
+    ckpt = json.loads((RESULTS / "e2" / "student_seed0.json").read_text())["best"]
 
     window = MainWindow(make_state(NO_CUDA))
     window.resize(1480, 940)
@@ -94,6 +95,19 @@ def main(out: Path, steps: list[str]) -> None:
         pump()
         scroll(train, train.use_teacher, 60)
         save("train2.png")
+
+    # The Dashboard and Export panels show the E2 seed-0 student on the shapes-hard
+    # test split: the checkpoint, input size (its own, 160 px) and images of the
+    # paper's benchmark table (e6_dashboard_benchmark.py).
+    shapes = WORK / "shapes"
+    test = {"format": "coco", "train_source": str(shapes / "test.json"),
+            "val_source": str(shapes / "test.json"), "image_root": str(shapes / "images")}
+    if {"dashboard", "export"} & set(steps):
+        datasets.checked = None
+        datasets.load("shapes-hard test (200 images)", test)
+        wait(lambda: datasets.checked is not None)
+        datasets.use_for_training()
+        pump()
 
     if "dashboard" in steps:
         board = window.pages["Live Dashboard"]

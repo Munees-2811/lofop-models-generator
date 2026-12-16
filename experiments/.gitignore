@@ -3,3 +3,4 @@ figures/
 shots/
 __pycache__/
 .ruff_cache/
+results/quick/
