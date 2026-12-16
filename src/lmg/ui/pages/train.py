@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from lmg import catalog, gpu
+from lmg import catalog, gpu, naming
 from lmg.telemetry import format_duration
 from lmg.ui.components import (
     Banner,
@@ -55,25 +55,10 @@ BLOCKED_TEACHERS = ("rfdetr-atto", "rfdetr-femto", "rfdetr-pico", "rfdetr-xl", "
 NO_DATASET_HINT = "Load or select a dataset in the Datasets tab to start training."
 
 
-def run_label(variant: str) -> str:
-    """The variant as run names spell it: ``lofop-n`` -> ``n``, ``lf-detr-n`` unchanged."""
-    return variant[len("lofop-"):] if variant.startswith("lofop-") else variant
-
-
 def default_run_name(variant: str, runs_root: Path, *, fine_tune_of: str = "",
                      today: datetime.date | None = None) -> str:
-    """``<variant>-DD-MM-YYYY`` (``n-15-12-2026``), numbered if that run exists.
-
-    A fine-tune of run ``fine_tune_of`` is ``<that run>-ft-DD-MM-YYYY``. When
-    the folder is taken the name gets ``-2``, ``-3``, ... so a new run never
-    lands in an old one.
-    """
-    day = (today or datetime.date.today()).strftime("%d-%m-%Y")
-    base = f"{fine_tune_of}-ft-{day}" if fine_tune_of else f"{run_label(variant)}-{day}"
-    name, number = base, 2
-    while (Path(runs_root) / name).exists():
-        name, number = f"{base}-{number}", number + 1
-    return name
+    """The next run name; the convention lives in :mod:`lmg.naming`."""
+    return naming.run_name(variant, runs_root, fine_tune_of=fine_tune_of, today=today)
 
 
 def _spin(low: int, high: int, value: int, step: int = 1) -> QSpinBox:
@@ -228,8 +213,10 @@ class TrainPage(Page):
         run = Card("Run", right=self._status_pill())
         self.run_name = QLineEdit()
         self.run_name.setPlaceholderText("run name (default: variant-DD-MM-YYYY)")
-        self.run_name.setToolTip("Filled in as <variant>-DD-MM-YYYY and kept in step with the "
-                                 "variant until you type your own name; clear it to go back")
+        self.run_name.setToolTip("Filled in as <variant>-DD-MM-YYYY (lofop-n -> n-16-12-2026; "
+                                 "a fine-tune adds -ft-DD-MM-YYYY) and kept in step with the "
+                                 "variant. A name you type must follow the same pattern and "
+                                 "must not be an existing run; clear it to go back")
         self.run_name.setMinimumWidth(320)
         self._auto_name = ""  # the name last filled in automatically
         self.run_name.editingFinished.connect(self._fill_run_name)
@@ -550,6 +537,11 @@ class TrainPage(Page):
         item = catalog.student(name)
         self._fill_run_name()  # the date may have changed since it was filled in
         run_name = self.run_name.text().strip() or self.suggested_run_name()
+        if not naming.is_run_name(run_name):
+            raise ValueError(f"run name {run_name!r} does not follow <variant>-DD-MM-YYYY "
+                             f"(for example {self.suggested_run_name()})")
+        if (self.state.runs_root / run_name).exists():
+            raise ValueError(f"run {run_name} already exists; a new run never overwrites one")
         choice = self.state.dataset
         teacher = self.teacher.currentData() if self.use_teacher.isChecked() else None
         if teacher is not None and not catalog.teacher_allowed(teacher)[0]:

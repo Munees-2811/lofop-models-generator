@@ -110,7 +110,7 @@ On **Train & Distill**, switch **Start from** to **Fine-tune a trained model**, 
    model** restores your values unless you changed them). Teacher distillation still
    works.
 
-A fine-tune writes a new run, `<original>-ft-<date>-<time>`. The original run is never
+A fine-tune writes a new run, `<original>-ft-DD-MM-YYYY`. The original run is never
 changed. Fused (inference-only) checkpoints are refused. Fine-tuning runs on CUDA only,
 like all training.
 
@@ -135,7 +135,11 @@ Either way, `last.pt` holds everything needed to continue:
 uninterrupted run: LOFOP's test suite checks this. The one exception is random
 augmentation, which is not replayed. Dashboard curves continue across the pause.
 
-Every run lives in `~/LOFOP-Studio/runs/<name>/`, or under `$LMG_HOME` if set. Each
+Runs are named `<variant>-DD-MM-YYYY`, with the `lofop-` prefix dropped (`lofop-n` trained on
+16 December 2026 is `n-16-12-2026`; a second run that day is `n-16-12-2026-2`), and a
+fine-tune of run `R` is `R-ft-DD-MM-YYYY`. A typed name must follow the same pattern, and
+an existing run is never overwritten. Every run lives in `~/LOFOP-Studio/runs/<name>/`, or
+under `$LMG_HOME` if set. Each
 run folder holds `session.json`, `last.pt`, `best.pt` and `telemetry.json`.
 
 ### Teacher distillation

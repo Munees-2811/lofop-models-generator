@@ -88,13 +88,13 @@ def test_config_from_the_form(window, studio_home):
     win.state.set_dataset(DatasetChoice("shapes", {"format": "coco"}, ["a", "b"], 4))
     page.student.setCurrentIndex(page.student.findData("lf-detr-n"))
     page.use_teacher.setChecked(True)
-    page.run_name.setText("trial")
+    page.run_name.setText("lf-detr-n-01-01-2026")  # a typed name follows the convention
     config = page.config()
     assert config.student == "lf-detr-n" and config.teacher == "rtdetr-l"
     assert config.distill_soft is False  # LF-DETR has no dense head
     assert config.distill_box is True
     assert config.amp is True and config.class_names == ["a", "b"]
-    assert config.run_dir == str(studio_home / "runs" / "trial")
+    assert config.run_dir == str(studio_home / "runs" / "lf-detr-n-01-01-2026")
 
 
 def test_theme_toggle(window):
