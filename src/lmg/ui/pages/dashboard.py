@@ -52,7 +52,21 @@ def bench_row(result: dict[str, Any]) -> list[str]:
             f"{result['flops'] / 1e9:.2f}",
             f"{result['gpu_fps']:.1f}" if result.get("gpu_fps") else "no CUDA",
             f"{result['cpu_fps']:.1f}" if result.get("cpu_fps") else "—",
-            f"{result['size_mb']:.1f} MB", f"{result['int8_mb']:.1f} MB"]
+            f"{result['size_mb']:.1f} MB",
+            f"{result['int8_mb']:.1f} MB" + (" (est.)" if result.get("int8_mb_estimated",
+                                                                  True) else "")]
+
+
+def protocol_text(result: dict[str, Any]) -> str:
+    """The timing protocol a benchmark row was measured with, in one sentence."""
+    p = result.get("protocol")
+    if not p:
+        return ""
+    where = f"{p['cpu_threads']} CPU threads" + (f", CUDA on {p['cuda_device']}"
+                                                if p.get("cuda_device") else "")
+    return (f"FPS: batch {p['batch']}, {p['image_size']} px {p['input'].split(' at')[0]}, "
+            f"{p['precision'].upper()}, {p['warmup']} warm-up then the {p['statistic']} of "
+            f"{p['iterations']} runs, {where}; {p['timed']}.")
 
 
 class DashboardPage(Page):
@@ -205,7 +219,7 @@ class DashboardPage(Page):
         for column, text in enumerate(bench_row(result)):
             self.table.setItem(row, column, table_item(text))
         self.bench_note.setText(f"{self.accuracy_note(result)} INT8 size is estimated as one "
-                                "byte per parameter.")
+                                f"byte per parameter. {protocol_text(result)}")
 
     def accuracy_note(self, result: dict[str, Any]) -> str:
         """Where the mAP columns came from, or why they read N/A."""

@@ -22,7 +22,7 @@ def test_bench_row_formats_accuracy():
     assert dict(zip(BENCH_COLUMNS, row, strict=True)) == {
         "Model": "n-15-12-2026/last.pt", "mAP@50": "0.6123", "mAP@50-95": "0.4100",
         "Params": "1.81 M", "GFLOPs": "8.89", "CUDA FPS": "85.4", "CPU FPS": "18.4",
-        "FP32 size": "7.3 MB", "INT8 size (est.)": "1.8 MB"}
+        "FP32 size": "7.3 MB", "INT8 size (est.)": "1.8 MB (est.)"}
     result.update(map50=None, map50_95=None)
     assert bench_row(result)[1:3] == ["N/A", "N/A"]
 
@@ -35,6 +35,38 @@ def test_benchmark_measures_map_on_the_val_split(tiny_checkpoint, shapes_coco, s
     assert isinstance(result["map50"], float) and 0.0 <= result["map50"] <= 1.0
     assert isinstance(result["map50_95"], float) and result["map50_95"] <= result["map50"]
     assert result["accuracy_note"] == ""
+
+
+def test_benchmark_records_its_timing_protocol(tiny_checkpoint):
+    import torch
+
+    from lmg.tasks import benchmark
+    from lmg.ui.pages.dashboard import protocol_text
+
+    result = benchmark(str(tiny_checkpoint), 64, progress=print)
+    protocol = result["protocol"]
+    assert protocol["batch"] == 1 and protocol["image_size"] == 64
+    assert protocol["warmup"] == 3 and protocol["iterations"] == 10
+    assert protocol["cpu_threads"] == torch.get_num_threads()
+    assert "no image decoding" in protocol["timed"]
+    assert result["int8_mb_estimated"] is True
+    text = protocol_text(result)
+    assert "batch 1" in text and "64 px" in text and "median of 10 runs" in text
+
+
+def test_recorded_protocol_matches_lofops_timer():
+    """If LOFOP changes how it times a model, the recorded protocol must change too."""
+    import inspect
+
+    from lofop.utils.benchmark import measure_fps
+
+    from lmg.tasks import TIMING_PROTOCOL
+
+    signature = inspect.signature(measure_fps)
+    assert signature.parameters["repeats"].default == TIMING_PROTOCOL["iterations"]
+    source = inspect.getsource(measure_fps)
+    assert f"for _ in range({TIMING_PROTOCOL['warmup']}):" in source
+    assert "statistics.median" in source and "torch.randn(1, 3" in source
 
 
 def test_benchmark_skips_map_for_other_classes(tiny_checkpoint, shapes_coco):

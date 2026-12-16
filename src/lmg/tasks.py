@@ -331,6 +331,16 @@ def evaluate(path: str, data: Any, device: str, teacher: str | None, *,
     return result
 
 
+#: How ``lofop.utils.benchmark_model`` times a model (its ``measure_fps``); recorded
+#: with every benchmark so a number never travels without its protocol.
+TIMING_PROTOCOL = {
+    "batch": 1, "warmup": 3, "iterations": 10, "statistic": "median",
+    "input": "random tensor at the model's input size",
+    "timed": "network forward only: no image decoding, pre-processing, box decoding or NMS",
+    "precision": "fp32",
+}
+
+
 def benchmark(path: str, image_size: int, *, progress: Progress, data: Any = None,
               class_names: list[str] | None = None, device: str = "cpu") -> dict[str, Any]:
     """Parameters, FLOPs, speed, size and accuracy of a checkpoint.
@@ -348,9 +358,17 @@ def benchmark(path: str, image_size: int, *, progress: Progress, data: Any = Non
     model = LOFOP(path, device="cpu")
     progress("counting FLOPs and timing (CUDA when present)")
     report = benchmark_model(model.model, getattr(model, "name", path), image_size=image_size)
+    import torch
+
+    protocol = dict(TIMING_PROTOCOL, image_size=int(image_size),
+                    cpu_threads=torch.get_num_threads(),
+                    cuda_device=(torch.cuda.get_device_name(0) if torch.cuda.is_available()
+                                 else None))
     result = {"name": path, "parameters": report.parameters, "flops": report.flops,
               "gpu_fps": report.gpu_fps, "cpu_fps": report.cpu_fps,
               "size_mb": report.size_mb, "int8_mb": report.parameters / 1e6,
+              "int8_mb_estimated": True,  # one byte per parameter, not a measured file
+              "protocol": protocol,
               "map50": None, "map50_95": None, "accuracy_note": "no validation dataset loaded"}
     if data is None:
         return result
