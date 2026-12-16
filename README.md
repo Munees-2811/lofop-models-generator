@@ -19,8 +19,9 @@ GPU environment (`venv_gpu`) and checks the GPU; [docs/WINDOWS_SETUP.md](docs/WI
 also covers how to make training fit the time you have.
 
 **Windows installer:** [docs/BUILD_WINDOWS.md](docs/BUILD_WINDOWS.md) shows how to build
-`LOFOP-Studio-<version>-Setup.exe` with PyInstaller and Inno Setup (one script,
-`packaging\build_windows.ps1`). The installed app needs no Python.
+`LOFOP-Models-Generator-v<version>-win64-setup.exe` with PyInstaller and Inno Setup
+(one script, `packaging\build_windows.ps1`). The installed app needs no Python. Ready-made
+installers are attached to each [GitHub Release](https://github.com/tedo001/lofop-models-generator/releases).
 
 <p align="center">
   <img src="docs/images/fine-tune.png" width="49%" alt="Train & Distill: fine-tuning a trained model">

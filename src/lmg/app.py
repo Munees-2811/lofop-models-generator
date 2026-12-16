@@ -31,7 +31,7 @@ def _ensure_streams(log_dir: Path) -> Path | None:
 def self_test(report: Path) -> int:
     """Start everything once without showing a window; write a JSON report.
 
-    ``LOFOP-Studio.exe --self-test report.json`` checks an installed or frozen
+    ``LOFOP-Models-Generator.exe --self-test report.json`` checks an installed or frozen
     build: the GUI builds, the GPU probe runs, and a background worker process
     starts, imports PyTorch and LOFOP, and answers. Exit code 0 means it all
     worked (training itself still needs a CUDA GPU).
@@ -43,6 +43,11 @@ def self_test(report: Path) -> int:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     result: dict = {"ok": False}
     try:
+        # PyTorch first: a frozen build that cannot import it fails here with the
+        # real error, not later with "torch can only be initialized once".
+        import torch
+
+        result["torch"] = torch.__version__
         from PySide6.QtWidgets import QApplication
 
         import lmg

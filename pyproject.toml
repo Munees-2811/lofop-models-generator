@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lofop-models-generator"
-version = "0.2.0"
+dynamic = ["version"]
 description = "Desktop studio for building LOFOP detection models: datasets, CUDA training with distillation, live telemetry, validation, export and publishing."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -44,6 +44,9 @@ lofop-studio = "lmg.app:main"
 [project.urls]
 Homepage = "https://github.com/tedo001/lofop-models-generator"
 LOFOP = "https://github.com/tedo001/LOFOP"
+
+[tool.setuptools.dynamic]
+version = { attr = "lmg.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

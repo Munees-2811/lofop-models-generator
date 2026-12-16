@@ -1,8 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-16
 
 ### Added
+
+- **Windows installer and automated releases.** `packaging/build_windows.ps1` builds the
+  one-folder app `dist/LOFOP-Models-Generator/LOFOP-Models-Generator.exe` with PyInstaller,
+  self-tests it, compiles `packaging/lofop_setup.iss` with Inno Setup 6 into
+  `dist/installer/LOFOP-Models-Generator-v<version>-win64-setup.exe` and writes SHA256
+  checksums. When the compressed app is too large for one setup file, the payload is split
+  into `-1.bin`, `-2.bin` … parts of under 2 GB that ship next to the `.exe`. A version tag
+  `vX.Y.Z` runs `.github/workflows/release-windows.yml`, which does the same on a Windows
+  runner and publishes the installer and checksums as a GitHub Release.
 
 - **Google Colab notebooks** in `notebooks/`:
   - `train_coco128_colab.ipynb` trains a LOFOP student on COCO128 on Colab's GPU, with
@@ -33,6 +42,21 @@
   as a new COCO or YOLO dataset in `~/LOFOP-Studio/datasets/<dataset>-hard-examples/`
   (never overwriting; a `-2`, `-3` … folder is used instead), and **Fine-tune on these**
   opens Train & Distill in Fine-tune mode with that dataset and the evaluated checkpoint.
+
+### Changed
+
+- **One version number everywhere.** `src/lmg/__init__.py` is the only place the version
+  is written: `pyproject.toml` reads it (`dynamic = ["version"]`), the window title shows
+  `LOFOP Models Generator vX.Y.Z`, the executable's Windows version resource is generated
+  from it (`packaging/make_version_info.py`), and the build passes it to Inno Setup
+  (`AppVersion`, which the script requires). The release workflow refuses a tag that does
+  not match it.
+- The installer is now published by "LOFOP Project", installs to
+  `{autopf}\LOFOP Models Generator` (per user, or for all users when chosen in the
+  dialog), adds a Start-menu shortcut and an uninstall entry, offers an optional desktop
+  shortcut and uses LZMA2 ultra64 solid compression. It keeps the same AppId, so it
+  upgrades an earlier LOFOP Studio installation in place; runs and datasets in
+  `%USERPROFILE%\LOFOP-Studio` are never touched.
 
 ### Fixed
 

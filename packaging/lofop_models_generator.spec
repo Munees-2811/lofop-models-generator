@@ -1,11 +1,11 @@
 # PyInstaller spec for the LOFOP Models Generator desktop app.
 #
-#   pyinstaller --noconfirm --clean packaging/lofop-studio.spec
+#   pyinstaller --noconfirm --clean packaging/lofop_models_generator.spec
 #
-# Builds a one-folder, windowed app in dist/LOFOP-Studio/ (LOFOP-Studio.exe on
-# Windows). One folder, not one file: PyTorch with CUDA is several GB, and a
+# Builds a one-folder, windowed app in dist/LOFOP-Models-Generator/
+# (LOFOP-Models-Generator.exe on Windows). One folder, not one file: PyTorch with CUDA is several GB, and a
 # one-file build would unpack all of it to a temp folder on every start.
-# Inno Setup (packaging/installer.iss) then turns the folder into an installer.
+# Inno Setup (packaging/lofop_setup.iss) then turns the folder into an installer.
 
 import sys
 from pathlib import Path
@@ -18,7 +18,13 @@ from PyInstaller.utils.hooks import (
 )
 
 ROOT = Path(SPECPATH).parent  # noqa: F821 - defined by PyInstaller
+NAME = "LOFOP-Models-Generator"
 ICON = ROOT / "packaging" / "lofop-studio.ico"
+sys.path.insert(0, str(ROOT / "packaging"))
+import make_version_info  # noqa: E402 - the version resource comes from lmg.__version__
+
+VERSION_FILE = make_version_info.write(ROOT / "build" / "version_info.txt")
+print(f"[spec] {NAME} {make_version_info.app_version()}")
 SKIP = {"tests", "test", "examples", "benchmarks"}
 
 datas, binaries, hiddenimports = [], [], []
@@ -85,9 +91,10 @@ exe = EXE(  # noqa: F821
     a.scripts,
     [],
     exclude_binaries=True,
-    name="LOFOP-Studio",
+    name=NAME,
     console=False,  # windowed: logs go to ~/LOFOP-Studio/logs/studio.log
     icon=str(ICON) if sys.platform == "win32" else None,
+    version=str(VERSION_FILE) if sys.platform == "win32" else None,
     upx=False,  # UPX corrupts CUDA DLLs
 )
 coll = COLLECT(  # noqa: F821
@@ -96,5 +103,5 @@ coll = COLLECT(  # noqa: F821
     a.datas,
     strip=False,
     upx=False,
-    name="LOFOP-Studio",
+    name=NAME,
 )

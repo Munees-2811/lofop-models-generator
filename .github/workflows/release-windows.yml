@@ -1,0 +1,93 @@
+name: Release (Windows installer)
+
+# A version tag (v1.2.3) builds the standalone app with PyInstaller, compiles the
+# Inno Setup installer, writes SHA256 checksums and publishes them as a GitHub
+# Release. Run it by hand (Actions -> Run workflow) to build without releasing.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      cuda:
+        description: "PyTorch wheel index (cu126, cu128, cpu ...)"
+        default: "cu126"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Read the version
+        id: version
+        run: |
+          $m = Select-String -Path src\lmg\__init__.py -Pattern '^__version__ = "([^"]+)"'
+          $v = $m.Matches[0].Groups[1].Value
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "v$v") {
+            throw "tag ${{ github.ref_name }} does not match src\lmg\__init__.py version v$v"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "LOFOP Models Generator v$v"
+
+      - name: Make sure Inno Setup 6 is installed
+        run: |
+          $paths = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
+          if (-not (Get-Command iscc.exe -ErrorAction SilentlyContinue) -and -not ($paths | Where-Object { Test-Path $_ })) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build app, installer and checksums
+        run: |
+          $cuda = "${{ github.event.inputs.cuda }}"
+          if (-not $cuda) { $cuda = "cu126" }
+          ./packaging/build_windows.ps1 -Python 3.12 -Cuda $cuda
+
+      - name: Keep the installer as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOFOP-Models-Generator-v${{ steps.version.outputs.version }}-win64
+          path: dist/installer/*
+          retention-days: 14
+          compression-level: 0
+
+      - name: Publish the GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          $tag = "v$v"
+          $notes = "release-notes.md"
+          $source = "docs\release-notes\$tag.md"
+          if (Test-Path $source) { Get-Content $source -Raw | Set-Content $notes }
+          else { "LOFOP Models Generator $tag" | Set-Content $notes }
+          Add-Content $notes "`n## SHA256 checksums`n`n``````text"
+          Add-Content $notes (Get-Content dist\installer\SHA256SUMS.txt -Raw)
+          Add-Content $notes "``````"
+          $assets = Get-ChildItem dist\installer -File | ForEach-Object { $_.FullName }
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $tag --title "LOFOP Models Generator $tag" --notes-file $notes
+            gh release upload $tag @assets --clobber
+          } else {
+            gh release create $tag @assets --title "LOFOP Models Generator $tag" --notes-file $notes --verify-tag
+          }
+          if ($LASTEXITCODE -ne 0) { throw "publishing the release failed" }
+          gh release view $tag

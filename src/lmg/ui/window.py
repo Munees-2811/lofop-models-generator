@@ -60,7 +60,7 @@ class MainWindow(QMainWindow):
     def __init__(self, state: AppState | None = None) -> None:
         super().__init__()
         self.state = state or AppState()
-        self.setWindowTitle("LOFOP Models Generator")
+        self.setWindowTitle(f"LOFOP Models Generator v{__version__}")
         self.resize(1480, 940)
         root = QWidget()
         column = QVBoxLayout(root)
