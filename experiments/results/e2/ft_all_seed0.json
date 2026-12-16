@@ -1,0 +1,66 @@
+{
+ "name": "ft-all-s0",
+ "seed": 0,
+ "epochs": 10,
+ "seconds": 47.221886736999295,
+ "best": "work/e2_runs/ft-all-s0/best.pt",
+ "epoch_log": [
+  {
+   "epoch": 0,
+   "loss": 3.1664602359135947,
+   "metrics": null
+  },
+  {
+   "epoch": 1,
+   "loss": 3.1426352659861245,
+   "metrics": null
+  },
+  {
+   "epoch": 2,
+   "loss": 3.1472425858179727,
+   "metrics": null
+  },
+  {
+   "epoch": 3,
+   "loss": 3.1230585177739463,
+   "metrics": null
+  },
+  {
+   "epoch": 4,
+   "loss": 3.099264919757843,
+   "metrics": null
+  },
+  {
+   "epoch": 5,
+   "loss": 3.0609329541524253,
+   "metrics": null
+  },
+  {
+   "epoch": 6,
+   "loss": 3.0793084104855857,
+   "metrics": null
+  },
+  {
+   "epoch": 7,
+   "loss": 3.067862848440806,
+   "metrics": null
+  },
+  {
+   "epoch": 8,
+   "loss": 2.8455176949501038,
+   "metrics": null
+  },
+  {
+   "epoch": 9,
+   "loss": 2.7881540258725486,
+   "metrics": null
+  }
+ ],
+ "evals": [],
+ "pseudo_labels": 0,
+ "exported": {
+  "images": 200,
+  "boxes": 711,
+  "path": "work/e2_exports/shapes-s0-all"
+ }
+}

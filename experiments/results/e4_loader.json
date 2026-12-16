@@ -1,0 +1,96 @@
+{
+ "machine": {
+  "python": "3.13.18",
+  "torch": "2.15.0+cu132",
+  "threads": 4,
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+  "cuda": false
+ },
+ "images": 500,
+ "rows": [
+  {
+   "pipeline": "Letterbox",
+   "workers": 0,
+   "img_s": 110.31257439265234,
+   "min": 109.41541227823676,
+   "max": 113.35726673572887
+  },
+  {
+   "pipeline": "Letterbox",
+   "workers": 1,
+   "img_s": 93.12689140365809,
+   "min": 89.34323167139264,
+   "max": 95.242089709491
+  },
+  {
+   "pipeline": "Letterbox",
+   "workers": 2,
+   "img_s": 174.1098200349734,
+   "min": 167.4342809037026,
+   "max": 177.87991082525113
+  },
+  {
+   "pipeline": "Letterbox",
+   "workers": 4,
+   "img_s": 270.17071907811624,
+   "min": 264.24793261849874,
+   "max": 274.3835366636393
+  },
+  {
+   "pipeline": "Letterbox + flip",
+   "workers": 0,
+   "img_s": 120.33652717287691,
+   "min": 119.44415432985295,
+   "max": 121.48809282750902
+  },
+  {
+   "pipeline": "Letterbox + flip",
+   "workers": 1,
+   "img_s": 98.96473765796597,
+   "min": 97.79253386618174,
+   "max": 99.4733045690741
+  },
+  {
+   "pipeline": "Letterbox + flip",
+   "workers": 2,
+   "img_s": 166.7941102656764,
+   "min": 161.84395357392717,
+   "max": 180.12220257537422
+  },
+  {
+   "pipeline": "Letterbox + flip",
+   "workers": 4,
+   "img_s": 259.9773473314727,
+   "min": 259.19183365227184,
+   "max": 265.21635683384824
+  },
+  {
+   "pipeline": "Mosaic + colour jitter",
+   "workers": 0,
+   "img_s": 46.449651105389954,
+   "min": 46.36834460222776,
+   "max": 46.644020232991295
+  },
+  {
+   "pipeline": "Mosaic + colour jitter",
+   "workers": 1,
+   "img_s": 27.930671858268173,
+   "min": 27.837932475311778,
+   "max": 28.43369401908286
+  },
+  {
+   "pipeline": "Mosaic + colour jitter",
+   "workers": 2,
+   "img_s": 60.600569401152555,
+   "min": 57.05166172423514,
+   "max": 60.82429861711561
+  },
+  {
+   "pipeline": "Mosaic + colour jitter",
+   "workers": 4,
+   "img_s": 101.99504677782546,
+   "min": 97.87950494955918,
+   "max": 104.2102165938342
+  }
+ ]
+}

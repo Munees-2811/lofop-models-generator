@@ -1,0 +1,66 @@
+{
+ "name": "ft-hard-s1",
+ "seed": 1,
+ "epochs": 10,
+ "seconds": 47.4476336409989,
+ "best": "work/e2_runs/ft-hard-s1/best.pt",
+ "epoch_log": [
+  {
+   "epoch": 0,
+   "loss": 3.199861699884588,
+   "metrics": null
+  },
+  {
+   "epoch": 1,
+   "loss": 3.197177756916393,
+   "metrics": null
+  },
+  {
+   "epoch": 2,
+   "loss": 3.175152388485995,
+   "metrics": null
+  },
+  {
+   "epoch": 3,
+   "loss": 3.1881849982521753,
+   "metrics": null
+  },
+  {
+   "epoch": 4,
+   "loss": 3.1079221205277876,
+   "metrics": null
+  },
+  {
+   "epoch": 5,
+   "loss": 3.104148106141524,
+   "metrics": null
+  },
+  {
+   "epoch": 6,
+   "loss": 3.114166563207453,
+   "metrics": null
+  },
+  {
+   "epoch": 7,
+   "loss": 3.0398433858698066,
+   "metrics": null
+  },
+  {
+   "epoch": 8,
+   "loss": 2.9059513048692183,
+   "metrics": null
+  },
+  {
+   "epoch": 9,
+   "loss": 2.8410287553613838,
+   "metrics": null
+  }
+ ],
+ "evals": [],
+ "pseudo_labels": 0,
+ "exported": {
+  "images": 182,
+  "boxes": 685,
+  "path": "work/e2_exports/shapes-s1-hard"
+ }
+}

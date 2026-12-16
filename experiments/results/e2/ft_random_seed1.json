@@ -1,0 +1,66 @@
+{
+ "name": "ft-random-s1",
+ "seed": 1,
+ "epochs": 10,
+ "seconds": 45.10332996999932,
+ "best": "work/e2_runs/ft-random-s1/best.pt",
+ "epoch_log": [
+  {
+   "epoch": 0,
+   "loss": 3.143537304618142,
+   "metrics": null
+  },
+  {
+   "epoch": 1,
+   "loss": 3.1389566334811123,
+   "metrics": null
+  },
+  {
+   "epoch": 2,
+   "loss": 3.084750630638816,
+   "metrics": null
+  },
+  {
+   "epoch": 3,
+   "loss": 3.1907646656036377,
+   "metrics": null
+  },
+  {
+   "epoch": 4,
+   "loss": 3.047168905084783,
+   "metrics": null
+  },
+  {
+   "epoch": 5,
+   "loss": 3.0672587047923696,
+   "metrics": null
+  },
+  {
+   "epoch": 6,
+   "loss": 2.9973688342354516,
+   "metrics": null
+  },
+  {
+   "epoch": 7,
+   "loss": 2.976995359767567,
+   "metrics": null
+  },
+  {
+   "epoch": 8,
+   "loss": 2.8841326886957344,
+   "metrics": null
+  },
+  {
+   "epoch": 9,
+   "loss": 2.7959788712588223,
+   "metrics": null
+  }
+ ],
+ "evals": [],
+ "pseudo_labels": 0,
+ "exported": {
+  "images": 182,
+  "boxes": 654,
+  "path": "work/e2_exports/shapes-s1-random"
+ }
+}

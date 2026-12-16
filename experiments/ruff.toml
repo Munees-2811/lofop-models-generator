@@ -1,0 +1,6 @@
+# Experiment scripts are kept exactly as they were run for the paper's results;
+# they follow the project style except for these rules.
+extend = "../pyproject.toml"
+
+[lint]
+ignore = ["N802", "E501", "E702", "SIM115", "B905", "B023", "B008", "F821", "N811", "I001"]
