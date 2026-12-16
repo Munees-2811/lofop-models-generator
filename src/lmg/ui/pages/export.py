@@ -114,6 +114,7 @@ class ExportPage(Page):
             "openvino": "Needs the openvino package (pip install "
                         "'lofop-models-generator[export]').",
             "litert": "Needs ai-edge-torch (pip install 'lofop-models-generator[export]').",
+            "torchscript": catalog.TORCHSCRIPT_NOTE,
         }
         self.format_note.setText(notes.get(fmt, ""))
 

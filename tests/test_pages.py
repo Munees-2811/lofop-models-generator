@@ -182,3 +182,7 @@ def test_export_page_options(qtbot):
     assert page.job is None and "CUDA" in page.log.toPlainText()
     assert page.repo.text() == "tedo001/LOFOPV1-WEIGHTS"
     assert page.token.echoMode() == page.token.EchoMode.Password
+    index = page.format.findData("torchscript")
+    assert "deprecated" in page.format.itemText(index).lower()
+    page.format.setCurrentIndex(index)
+    assert "deprecated in PyTorch" in page.format_note.text()

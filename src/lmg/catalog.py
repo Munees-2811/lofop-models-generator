@@ -22,8 +22,13 @@ EXPORT_FORMATS = (
     ("tensorrt", "TensorRT engine (CUDA)", ".engine"),
     ("openvino", "OpenVINO IR", ".xml"),
     ("litert", "LiteRT / TFLite", ".tflite"),
-    ("torchscript", "TorchScript", ".torchscript"),
+    ("torchscript", "TorchScript (deprecated)", ".torchscript"),
 )
+
+#: Why TorchScript is marked deprecated (shown on the Export page).
+TORCHSCRIPT_NOTE = ("TorchScript is deprecated in PyTorch (torch.jit.trace and torch.jit.script "
+                    "warn that they are deprecated); prefer ONNX, OpenVINO or LiteRT for "
+                    "deployment. It stays available for existing TorchScript pipelines.")
 
 #: Epoch presets on the training page.
 EPOCH_PRESETS = (30, 100, 300)
