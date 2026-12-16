@@ -384,8 +384,14 @@ def calibration_inputs(data: Any, image_size: int, count: int = 64) -> list:
 
 
 def export_model(path: str, *, fmt: str, out: Path, fuse: bool, half: bool, int8: bool,
-                 dynamic: bool, device: str, data: Any, progress: Progress) -> Path:
-    """Load, optionally fuse, and export one checkpoint."""
+                 dynamic: bool, device: str, data: Any, progress: Progress,
+                 parity: bool = True, parity_images: int = 16) -> Path:
+    """Load, optionally fuse, export one checkpoint, and run the parity gate.
+
+    The gate (:mod:`lmg.parity`) compares the written file with the unfused
+    checkpoint on ``parity_images`` images of ``data`` and saves its report
+    as ``<file>.parity.json``; a failed gate fails the export.
+    """
     from lofop import LOFOP
 
     from lmg.data import Forwarding
@@ -410,6 +416,15 @@ def export_model(path: str, *, fmt: str, out: Path, fuse: bool, half: bool, int8
     with Forwarding("lofop", progress):
         written = model.export(out, **kwargs)
     progress(f"wrote {written}")
+    if parity:
+        from lmg import parity as gate
+
+        report = gate.check(path, written, fmt=fmt,
+                            precision=gate.precision_of(fmt, half=half, int8=int8), data=data,
+                            config=gate.ParityConfig(images=parity_images), progress=progress)
+        progress(f"parity report: {gate.save(report, written)}")
+        if report.passed is False:
+            raise ValueError(report.summary())
     return Path(written)
 
 
