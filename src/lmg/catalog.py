@@ -4,7 +4,9 @@ Every list comes from LOFOP itself (:func:`lofop.list_models`,
 :data:`lofop.data.DATASETS`, the exporter registry), so the application never
 offers a name LOFOP would refuse. Teachers additionally pass LOFOP's licence
 guardrail (:func:`lofop.zoo.adapter_spec`): the non-Apache ``rfdetr[plus]``
-models (``atto``, ``femto``, ``pico``, ``xl``, ``2xl``) can never be selected.
+models (``atto``, ``femto``, ``pico``, ``xl``, ``2xl``) can never be selected,
+and every teacher carries the source of its weights (:func:`teacher_card`).
+Students are LOFOP-native only: the ``lofop`` and ``lf-detr`` families.
 """
 
 from __future__ import annotations
@@ -82,6 +84,40 @@ def teacher_allowed(name: str) -> tuple[bool, str]:
     if spec.task != "detect":
         return False, f"{name} is a {spec.task} model; teachers must be detectors"
     return True, ""
+
+
+#: Where adapter families whose ``source`` is a class name get their weights.
+FAMILY_SOURCES = {"rfdetr": "https://github.com/roboflow/rf-detr"}
+
+#: What the licence filter does and does not cover, in the words the UI shows.
+LICENCE_SCOPE = ("The filter checks each teacher's declared weight licence. It does not "
+                 "check the provenance of the data the weights were trained on, or the "
+                 "legal status of weights distilled from them.")
+
+
+@dataclass(frozen=True)
+class TeacherCard:
+    """A teacher's declared licence and the source of its weights."""
+
+    name: str
+    license: str
+    source: str  # as LOFOP records it: a Hugging Face repo id or a package class
+    url: str
+
+    def describe(self) -> str:
+        return f"{self.name}: {self.license}, weights from {self.url}"
+
+
+def teacher_card(name: str) -> TeacherCard:
+    """The licence and weight source LOFOP's guardrail records for ``name``."""
+    from lofop.zoo import adapter_spec
+
+    spec = adapter_spec(name)
+    if "/" in spec.source:
+        url = f"https://huggingface.co/{spec.source}"
+    else:
+        url = f"{FAMILY_SOURCES.get(spec.family, spec.family)} ({spec.source})"
+    return TeacherCard(name=name, license=spec.license, source=spec.source, url=url)
 
 
 def teachers() -> list[str]:

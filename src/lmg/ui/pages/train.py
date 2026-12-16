@@ -11,7 +11,7 @@ import datetime
 import time
 from pathlib import Path
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -180,6 +180,12 @@ class TrainPage(Page):
         allowed = catalog.teachers()
         for name in allowed:
             self.teacher.addItem(name, name)
+            card = catalog.teacher_card(name)
+            self.teacher.setItemData(self.teacher.count() - 1, card.describe(),
+                                     Qt.ItemDataRole.ToolTipRole)
+        self.teacher_source = label("", "Faint", wrap=True)
+        self.teacher_source.setOpenExternalLinks(True)
+        self.teacher.currentIndexChanged.connect(self._teacher_changed)
         self.teacher_conf = QDoubleSpinBox()
         self.teacher_conf.setRange(0.05, 0.95)
         self.teacher_conf.setSingleStep(0.05)
@@ -199,9 +205,11 @@ class TrainPage(Page):
                                     field("Soft-logit weight", self.distill_weight), None))
         teacher.body.addLayout(hbox(self.distill_box, self.distill_soft, None))
         teacher.body.addWidget(self.teacher_note)
+        teacher.body.addWidget(self.teacher_source)
         teacher.body.addWidget(label(
             "The teacher runs on CUDA in FP16 under no_grad. Not offered (not Apache-2.0): "
-            + ", ".join(BLOCKED_TEACHERS) + ".", "Faint", wrap=True))
+            + ", ".join(BLOCKED_TEACHERS) + ". Students are LOFOP-native (lofop-*, "
+            "lf-detr-*). " + catalog.LICENCE_SCOPE, "Faint", wrap=True))
         self.use_teacher.toggled.connect(self._teacher_toggled)
         if not allowed:
             self.use_teacher.setEnabled(False)
@@ -270,6 +278,7 @@ class TrainPage(Page):
         self._last_batch_log = 0.0
         self._update_effective()
         self._teacher_toggled(False)
+        self._teacher_changed()
         self._student_changed()
         self.refresh()
 
@@ -519,6 +528,14 @@ class TrainPage(Page):
                          f"{item.task} model")
         self.teacher_note.setText("; ".join(notes).capitalize() + ("." if notes else ""))
 
+    def _teacher_changed(self, *_: object) -> None:
+        name = self.teacher.currentData()
+        if not name:
+            self.teacher_source.setText("")
+            return
+        card = catalog.teacher_card(name)
+        self.teacher_source.setText(f"Licence: {card.license} · weights: {card.url}")
+
     def _teacher_toggled(self, on: bool) -> None:
         for widget in (self.teacher, self.teacher_conf, self.distill_weight):
             widget.setEnabled(on)
@@ -546,6 +563,7 @@ class TrainPage(Page):
         teacher = self.teacher.currentData() if self.use_teacher.isChecked() else None
         if teacher is not None and not catalog.teacher_allowed(teacher)[0]:
             raise ValueError(catalog.teacher_allowed(teacher)[1])
+        card = catalog.teacher_card(teacher) if teacher is not None else None
         return TrainingConfig(
             student=name, data=choice.data, class_names=list(choice.class_names),
             run_dir=str(self.state.runs_root / run_name), epochs=self.epochs.value(),
@@ -555,6 +573,8 @@ class TrainPage(Page):
             strong_augment=self.strong.isChecked(),
             close_mosaic_epochs=self.close_mosaic.value(),
             patience=self.patience.value() or None, teacher=teacher,
+            teacher_license=card.license if card else None,
+            teacher_source=card.url if card else None,
             teacher_conf=self.teacher_conf.value(),
             distill_box=self.distill_box.isChecked() and item.task == "detect",
             distill_soft=self.distill_soft.isChecked() and item.dense,

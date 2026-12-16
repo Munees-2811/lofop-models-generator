@@ -51,6 +51,9 @@ class TrainingConfig:
     close_mosaic_epochs: int = 10
     patience: int | None = None
     teacher: str | None = None
+    #: The teacher's declared weight licence and source, as shown when it was chosen.
+    teacher_license: str | None = None
+    teacher_source: str | None = None
     teacher_conf: float = 0.5
     distill_box: bool = True
     distill_soft: bool = True

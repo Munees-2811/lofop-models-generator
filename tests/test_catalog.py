@@ -46,3 +46,58 @@ def test_refused_teacher_cannot_be_loaded():
 def test_hub_datasets():
     names = {name for name, _, _ in catalog.hub_datasets()}
     assert {"coco", "coco128", "voc", "objects365"} <= names
+
+
+def test_rtdetr_l_is_the_original_apache_weights():
+    """rtdetr-l resolves to the RT-DETR authors' Apache-2.0 weights on Hugging Face."""
+    card = catalog.teacher_card("rtdetr-l")
+    assert card.license == "Apache-2.0"
+    assert card.source == "PekingU/rtdetr_r50vd"
+    assert card.url == "https://huggingface.co/PekingU/rtdetr_r50vd"
+
+
+def test_every_offered_teacher_has_a_licence_and_a_source():
+    for name in catalog.teachers():
+        card = catalog.teacher_card(name)
+        assert card.license == "Apache-2.0", name
+        assert card.source and card.url.startswith("https://"), name
+
+
+@pytest.mark.parametrize("name", ["deimv2-s", "deimv2-m", "lf-backv3-t", "lf-backv3-s"])
+def test_dinov3_models_are_never_teachers(name):
+    """DINOv3-derived weights are under Meta's licence, not Apache-2.0."""
+    allowed, why = catalog.teacher_allowed(name)
+    assert not allowed and why
+    assert name not in catalog.teachers()
+
+
+def test_students_are_lofop_native():
+    from lofop import list_models
+
+    families = list_models()
+    native = set(families["lofop"]) | set(families["lf-detr"])
+    students = {s.name for s in catalog.students()}
+    assert students <= native
+    assert not students & set(families.get("lf-backv3", []))
+
+
+def test_the_run_records_the_teacher_licence_and_source(qtbot, tmp_path):
+    from conftest import FAKE_CUDA, make_state
+    from lmg.state import DatasetChoice
+    from lmg.ui.pages.train import TrainPage
+
+    state = make_state(FAKE_CUDA)
+    page = TrainPage(state)
+    qtbot.addWidget(page)
+    state.set_dataset(DatasetChoice("shapes", {"format": "coco"}, ["a"], 4))
+    page.use_teacher.setChecked(True)
+    page.teacher.setCurrentIndex(page.teacher.findData("rtdetr-l"))
+    assert "huggingface.co/PekingU/rtdetr_r50vd" in page.teacher_source.text()
+    config = page.config()
+    assert config.teacher == "rtdetr-l" and config.teacher_license == "Apache-2.0"
+    assert config.teacher_source == "https://huggingface.co/PekingU/rtdetr_r50vd"
+    config.run_dir = str(tmp_path / "run")
+    import json
+
+    saved = json.loads(config.save().read_text())
+    assert saved["teacher_source"] == config.teacher_source
