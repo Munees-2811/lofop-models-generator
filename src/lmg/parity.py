@@ -101,6 +101,7 @@ class ParityReport:
         return text + (f". {'; '.join(self.reasons)}" if self.reasons else "")
 
     def to_json(self) -> dict[str, Any]:
+        """The report as a JSON-ready dict (the content of ``<file>.parity.json``)."""
         return asdict(self)
 
 

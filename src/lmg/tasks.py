@@ -31,6 +31,7 @@ def parse_size(text: str | None) -> int:
 
 
 def human_bytes(value: float) -> str:
+    """Bytes as text in the largest fitting unit, e.g. ``1536`` -> ``"1.5 KB"``."""
     for unit, size in (("TB", 1024 ** 4), ("GB", 1024 ** 3), ("MB", 1024 ** 2), ("KB", 1024)):
         if value >= size:
             return f"{value / size:.1f} {unit}"

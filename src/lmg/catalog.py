@@ -110,6 +110,7 @@ class TeacherCard:
     url: str
 
     def describe(self) -> str:
+        """One line for the teacher list: name, licence and where the weights come from."""
         return f"{self.name}: {self.license}, weights from {self.url}"
 
 

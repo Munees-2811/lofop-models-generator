@@ -61,6 +61,19 @@ jobs:
       - name: Scripting-API example
         run: python examples/scripting_api.py example-output
 
+      - name: API reference (pdoc)
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m pip install pdoc
+          pdoc -o api-docs lmg.tasks lmg.parity lmg.naming lmg.catalog lmg.data
+
+      - name: Keep the API reference
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-docs
+          path: api-docs
+
       - name: Keep the environment record
         if: always()
         uses: actions/upload-artifact@v4

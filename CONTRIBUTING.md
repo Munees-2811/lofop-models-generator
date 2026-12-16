@@ -24,6 +24,18 @@ python examples/scripting_api.py
 The [Tests workflow](.github/workflows/tests.yml) runs the same three commands on
 Python 3.10 and 3.12; a pull request needs it to pass.
 
+## API reference
+
+The scripting API (`lmg.tasks`, `lmg.parity`, `lmg.naming`, `lmg.catalog`, `lmg.data`)
+is documented in its docstrings. Build the HTML reference with
+
+```bash
+python -m pip install pdoc
+pdoc -o api-docs lmg.tasks lmg.parity lmg.naming lmg.catalog lmg.data
+```
+
+The Tests workflow builds the same reference and keeps it as the `api-docs` artifact.
+
 ## Conventions
 
 - **Long jobs are plain functions.** Anything that takes time goes in `lmg.tasks` (or a

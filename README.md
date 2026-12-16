@@ -104,7 +104,8 @@ onnx = export_model(str(runs_root / run / "best.pt"), fmt="onnx", out=out / "mod
 
 Other entry points: `lmg.tasks.download_dataset`, `check_dataset`, `evaluate`,
 `benchmark` and `publish`; `lmg.parity.check` for any exported file; and
-`lmg.workers.training.TrainingSession` for training (CUDA only).
+`lmg.workers.training.TrainingSession` for training (CUDA only). The docstrings form the API
+reference; [CONTRIBUTING.md](CONTRIBUTING.md#api-reference) shows how to build it as HTML.
 
 ## Licence policy
 
