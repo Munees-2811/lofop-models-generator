@@ -1,9 +1,17 @@
 # LOFOP Models Generator
 
+[![Tests](https://github.com/tedo001/lofop-models-generator/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/tedo001/lofop-models-generator/actions/workflows/tests.yml)
+
 A desktop studio for building [LOFOP](https://github.com/tedo001/LOFOP) detection
 models. It covers datasets, CUDA training with optional teacher distillation, live
 telemetry, validation, export and publishing to the LOFOP weights hub, all in one
 PySide6 app.
+
+**Who it is for:** people who need a small, deployable object detector for their own
+classes and would rather not write a training script: engineers in applied projects,
+students, and researchers who want a repeatable train → check → export path. Every
+step the window performs is also a plain Python function (see
+[Scripting API](#scripting-api)).
 
 ```bash
 git clone https://github.com/tedo001/lofop-models-generator
@@ -12,7 +20,9 @@ pip install .
 lofop-studio            # or: python -m lmg
 ```
 
-Requires **LOFOP ≥ 1.3.1** (resumable stops, per-batch events and training hooks).
+Requires Python ≥ 3.10 and **LOFOP ≥ 1.3.2** (resumable stops, per-batch events,
+training hooks, and the output comparison the parity gate uses). [docs/INSTALL.md](docs/INSTALL.md) records a tested clean install, the
+minimum versions that were checked, and how to verify an install with `--self-test`.
 
 **Windows, from source:** `. .\scripts\setup_venv_gpu.ps1` creates and activates a
 GPU environment (`venv_gpu`) and checks the GPU; [docs/WINDOWS_SETUP.md](docs/WINDOWS_SETUP.md)
@@ -49,6 +59,86 @@ predict and export, not their accuracy). `lf-backv3-*` weights are Meta's DINOv3
 (DINOv3 License, not Apache-2.0, gated on the Hugging Face Hub): set `HF_TOKEN` after
 accepting the licence to train them; without it, the zoo test builds them from random weights.
 
+## Five-minute quick start
+
+Each workspace on its own, in the order a project uses them. Steps marked *GPU* need a
+CUDA GPU; everything else also runs on a CPU.
+
+1. **Datasets.** Choose `coco128` and press **Download** (about 0.27 GB, most of it the
+   COCO 2017 annotation archive). When it finishes, the health cards, class chart and
+   augmented preview fill in. For your own data, point the local-dataset card at a COCO,
+   YOLO or VOC folder and press **Load & check**.
+2. **Train & Distill** (*GPU*). Keep student `lofop-n`, pick the 30-epoch preset and,
+   optionally, teacher `rtdetr-l`. The run name fills itself in (`n-DD-MM-YYYY`). Press
+   **Start training**; **Pause after this epoch** and **Resume** work at any point.
+3. **Live Dashboard.** Watch mAP, losses, learning rate, VRAM and img/s update each
+   epoch. **Measure** on the Benchmark card times the selected checkpoint; the timing
+   protocol is printed under the table.
+4. **Validate & Predict.** **Load model** on a `best.pt`, press **Evaluate** for
+   per-class AP and the confusion matrix; the **Error Analysis** panel then lists false
+   positives and misses. **Open…** a photo, folder or video to see predictions.
+5. **Export & Publish.** Choose ONNX, press **Export**. The parity gate compares the file
+   with the checkpoint and writes `<file>.parity.json` next to it; a failed gate fails
+   the export.
+
+Without a GPU, steps 1, 3 (benchmark), 4 and 5 still work on any checkpoint you have,
+for example one trained in the [Colab notebooks](#google-colab-notebooks).
+
+## Scripting API
+
+The window calls plain functions in `lmg.tasks`, `lmg.parity` and `lmg.naming`; scripts
+can call them too. [`examples/scripting_api.py`](examples/scripting_api.py) runs on a CPU
+in seconds, and the test workflow runs it on every push:
+
+```python
+from lofop import LOFOP
+from lmg import naming
+from lmg.tasks import export_model
+
+run = naming.run_name("lofop-n", runs_root)            # "n-16-12-2026"
+LOFOP("lofop-n", image_size=64, class_names=["circle", "square"]).save(runs_root / run / "best.pt")
+onnx = export_model(str(runs_root / run / "best.pt"), fmt="onnx", out=out / "model.onnx",
+                    fuse=True, half=False, int8=False, dynamic=False, device="cpu",
+                    data=None, progress=print, parity=True)   # raises if parity fails
+```
+
+Other entry points: `lmg.tasks.download_dataset`, `check_dataset`, `evaluate`,
+`benchmark` and `publish`; `lmg.parity.check` for any exported file; and
+`lmg.workers.training.TrainingSession` for training (CUDA only).
+
+## Licence policy
+
+- **Students are LOFOP-native.** Every student the studio trains is a LOFOP architecture
+  (`lofop-*`, `lofop-mb-*`, `lf-detr-*`) under Apache-2.0.
+- **Teachers must be Apache-2.0.** Only `rtdetr-l`, `rtdetr-x`, `rfdetr-medium` and
+  `rfdetr-large` are offered. The teacher list shows each one's licence and the source of
+  its weights (`rtdetr-l` loads `PekingU/rtdetr_r50vd`, the Apache-2.0 original), and
+  every run records both in `session.json`.
+- **DINOv3 models are never teachers.** `lf-backv3-*` and `deimv2-*` use Meta's DINOv3
+  weights under the DINOv3 License, not Apache-2.0. They are refused as teachers; the
+  Colab notebooks can train `lf-backv3-*` students only after you accept that licence.
+- **What the filter does not cover.** It checks each teacher's declared weight licence.
+  It does not check the provenance of the data the weights were trained on, or the legal
+  status of weights distilled from them. Those remain your responsibility.
+
+## Export backends and their limits
+
+| Backend | Precision | Checked by the parity gate | Limits |
+|---|---|---|---|
+| ONNX | FP32 | Yes, numeric gate (max scaled difference ≤ 1e-3, two-way detection match) | — |
+| OpenVINO | FP32 / FP16 | Yes, numeric gate (FP16 limit 1e-2) | Needs `pip install ".[export]"`. FP16 box coordinates below one pixel can differ by more than 1e-2 in absolute terms while every detection still matches, so an FP16 export can fail the gate. |
+| LiteRT | FP32 | Yes, numeric gate | Needs `ai-edge-torch` (`.[export]`). |
+| TensorRT | FP16 / INT8 | Skipped (reported as skipped, not passed) | An engine runs only on the GPU it was built for; INT8 needs calibration images from a dataset. |
+| TorchScript (deprecated) | FP32 | Yes, numeric gate | Deprecated in PyTorch (`torch.jit.trace` and `torch.jit.script` warn). Kept for existing pipelines; prefer ONNX, OpenVINO or LiteRT. |
+
+The gate runs the exported file and the unfused checkpoint on up to 16 images of the
+chosen dataset (random images when none is chosen; the report says which). FP32 and FP16
+exports pass the **numeric gate**: the largest output difference is within the limit and
+every detection in either output has a match of the same class at IoU ≥ 0.9 in the other.
+INT8 models are checked with the **task gate** instead: a two-way match rate of at least
+0.9 and an mAP@50:95 drop of at most 0.01. All limits are fields of
+`lmg.parity.ParityConfig`.
+
 ## Training needs an NVIDIA GPU
 
 Training runs **only on CUDA** (`device="cuda"`). It never falls back to the CPU.
@@ -77,7 +167,7 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 | **Train & Distill** | Students: `lofop-n/s/m/ex/seg/pos`, `lofop-mb-n/s`, `lf-detr-n/s/ex/seg`. Settings: image size, batch, gradient accumulation (effective batch shown), learning rate, AMP, epoch presets 30/100/300 or custom. Optional teacher: `rtdetr-l`, `rtdetr-x`, `rfdetr-medium` or `rfdetr-large` (Apache-2.0), running in FP16 under `no_grad`. Pause after the epoch, pause now, and resume. **Fine-tune** a model you trained before, optionally with a frozen backbone. |
 | **Live Dashboard** | Charts: mAP@50:95, mAP@50, precision, recall and F1; total, box, cls, DFL and distillation losses; learning rate, CUDA VRAM and img/s. Also shows ETA and a benchmark table: params, GFLOPs, CUDA FPS, FP32 and INT8 size. |
 | **Validate & Predict** | `evaluate()` with per-class AP, a confusion matrix and an optional teacher-vs-student comparison. Playground for photos, folders, videos and webcam 0, with a confidence slider, class filter, play/pause and scrub bar, and an annotated view side by side with the original. |
-| **Export & Publish** | Optional `fuse()`, then ONNX, TensorRT (FP16/INT8, calibrated on your dataset), OpenVINO, LiteRT or TorchScript. Publishing builds a checked fused `.pt` + `.onnx` release with SHA-256 sums and uploads it to `tedo001/LOFOPV1-WEIGHTS` (or your own repository). |
+| **Export & Publish** | Optional `fuse()`, then ONNX, TensorRT (FP16/INT8, calibrated on your dataset), OpenVINO, LiteRT or TorchScript (deprecated), each followed by the [parity gate](#export-backends-and-their-limits). Publishing builds a checked fused `.pt` + `.onnx` release with SHA-256 sums and uploads it to `tedo001/LOFOPV1-WEIGHTS` (or your own repository). |
 
 ### Screenshots
 
@@ -161,8 +251,13 @@ own guardrail refuses them as well.
 ```bash
 pip install -e ".[dev]"
 QT_QPA_PLATFORM=offscreen pytest
-ruff check src tests
+ruff check .
 ```
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains the conventions. The
+[Tests workflow](.github/workflows/tests.yml) runs ruff, the self-test, the pytest suite
+and the scripting example on Python 3.10 and 3.12 with the CPU build of PyTorch on every
+push. The scripts behind the paper's examples are in [`experiments/`](experiments/).
 
 The tests need no GPU. They replace the CUDA checks and train a tiny model on the CPU
 to exercise the worker thread, pause, resume and fine-tuning. The app itself never
@@ -173,6 +268,21 @@ runs one background worker and writes a JSON report (exit code 0 when everything
 The Windows build script runs it on the frozen app.
 
 The screenshots in `docs/images` come from the app itself, rendered offscreen.
+
+## Citing
+
+If you use the studio in research, please cite it; [CITATION.cff](CITATION.cff) has the
+details (GitHub shows a *Cite this repository* button for it).
+
+```bibtex
+@software{lofop_models_generator,
+  author  = {Sasikumar, Durgamani},
+  title   = {{LOFOP Models Generator}},
+  version = {0.3.0},
+  year    = {2026},
+  url     = {https://github.com/tedo001/lofop-models-generator}
+}
+```
 
 ## License
 
