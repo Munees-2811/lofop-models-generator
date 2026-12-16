@@ -91,6 +91,22 @@ def test_int8_uses_the_task_level_gate(tiny_checkpoint, shapes_coco, tmp_path):
     assert any("match rate" in reason for reason in strict.reasons)
 
 
+def test_int8_gate_is_inconclusive_without_reference_detections(tiny_checkpoint, shapes_coco,
+                                                                tmp_path):
+    """No PyTorch detections means nothing to match: not a pass, not a fail."""
+    quant = pytest.importorskip("onnxruntime.quantization")
+    fp32 = _onnx(tiny_checkpoint, tmp_path / "m.onnx")
+    int8 = tmp_path / "m-int8.onnx"
+    quant.quantize_dynamic(str(fp32), str(int8), weight_type=quant.QuantType.QUInt8)
+    report = parity.check(tiny_checkpoint, int8, fmt="onnx", precision="int8",
+                          data=shapes_coco,
+                          config=parity.ParityConfig(images=4, score_threshold=0.999))
+    assert report.reference_detections == 0
+    assert report.passed is None
+    assert any(reason.startswith("inconclusive") for reason in report.reasons)
+    assert report.summary().startswith("parity INCONCLUSIVE")
+
+
 def test_tensorrt_is_skipped_not_passed(tiny_checkpoint, tmp_path):
     report = parity.check(tiny_checkpoint, tmp_path / "m.engine", fmt="tensorrt")
     assert report.gate == "skipped" and report.passed is None

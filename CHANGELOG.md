@@ -12,7 +12,8 @@
   are flagged as well as missing ones. INT8 models use a task gate: a two-way match rate
   of at least 0.9 and an mAP@50:95 drop of at most 0.01. All limits are configurable in
   `ParityConfig`. A failed gate fails the export. TensorRT engines are reported as
-  skipped, not passed.
+  skipped, and an INT8 check with no PyTorch detections to compare as inconclusive, not
+  passed.
 - **Teacher weight sources.** The teacher list shows each teacher's licence and the
   source of its weights (`rtdetr-l` loads `PekingU/rtdetr_r50vd`, the Apache-2.0
   original), and every run records both in `session.json`. The page states what the

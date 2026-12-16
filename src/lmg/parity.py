@@ -62,7 +62,7 @@ class ParityReport:
     gate: str  # "numeric", "task" or "skipped"
     images: int
     image_source: str
-    passed: bool | None
+    passed: bool | None  # None: skipped, or inconclusive (nothing to compare)
     reasons: list[str] = field(default_factory=list)
     max_diff: float | None = None
     tolerance: float | None = None
@@ -82,7 +82,8 @@ class ParityReport:
         """One line for the log."""
         if self.gate == "skipped":
             return f"parity check skipped for {self.backend}: {'; '.join(self.reasons)}"
-        head = (f"parity {'passed' if self.passed else 'FAILED'} ({self.backend}, "
+        verdict = {True: "passed", False: "FAILED", None: "INCONCLUSIVE"}[self.passed]
+        head = (f"parity {verdict} ({self.backend}, "
                 f"{self.precision}, {self.gate} gate, {self.images} images from "
                 f"{self.image_source})")
         parts = []
@@ -359,6 +360,12 @@ def check(checkpoint: str | Path, exported: str | Path, *, fmt: str, precision: 
         if report.map_drop is None:
             report.reasons.append("no labelled images: mAP drop not checked")
     report.passed = not any(r for r in report.reasons if not r.startswith("no labelled"))
+    if not numeric and report.reference_detections == 0:
+        # Nothing to match and no mAP to lose: the task gate cannot judge this model.
+        report.reasons.append(f"inconclusive: PyTorch made no detections at score >= "
+                              f"{cfg.score_threshold} on these images, so the task gate had "
+                              f"nothing to compare")
+        report.passed = None
     say(report.summary())
     return report
 

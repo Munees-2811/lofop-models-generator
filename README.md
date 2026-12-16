@@ -137,7 +137,8 @@ chosen dataset (random images when none is chosen; the report says which). FP32 
 exports pass the **numeric gate**: the largest output difference is within the limit and
 every detection in either output has a match of the same class at IoU ≥ 0.9 in the other.
 INT8 models are checked with the **task gate** instead: a two-way match rate of at least
-0.9 and an mAP@50:95 drop of at most 0.01. All limits are fields of
+0.9 and an mAP@50:95 drop of at most 0.01; when PyTorch makes no detections on the
+images, the report says *inconclusive* rather than passed. All limits are fields of
 `lmg.parity.ParityConfig`.
 
 ## Training needs an NVIDIA GPU
